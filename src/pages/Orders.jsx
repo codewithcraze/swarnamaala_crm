@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link as RouterLink } from "react-router-dom";
+import { Link as RouterLink, useNavigate } from "react-router-dom";
 import {
   Box,
   Card,
+  Checkbox,
   Table,
   TableBody,
   TableCell,
@@ -21,11 +22,14 @@ import {
   IconButton,
   Tooltip,
   CircularProgress,
+  Chip,
 } from "@mui/material";
 import RefreshIcon from "@mui/icons-material/Refresh";
 import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutlined";
+import PrintOutlinedIcon from "@mui/icons-material/PrintOutlined";
+import CloseIcon from "@mui/icons-material/Close";
 import {
   Dialog,
   DialogTitle,
@@ -66,8 +70,10 @@ function copyText(text) {
 }
 
 export default function Orders() {
+  const navigate = useNavigate();
   const [orders, setOrders] = useState([]);
   const [total, setTotal] = useState(0);
+  const [selected, setSelected] = useState(new Set()); // set of order _id strings
   const [page, setPage] = useState(0); // zero-based for MUI
   const [rowsPerPage, setRowsPerPage] = useState(PAGE_SIZE);
   const [filter, setFilter] = useState("");
@@ -120,6 +126,10 @@ export default function Orders() {
   useEffect(() => {
     load();
   }, [load]);
+
+  // Clear selection whenever the page / filters change so stale ids don't
+  // carry over to a different set of visible orders.
+  useEffect(() => { setSelected(new Set()); }, [page, rowsPerPage, filter, paymentFilter, sourceFilter, agentFilter, extDebounced]);
 
   async function updateStatus(id, status) {
     setBusyId(id);
@@ -175,12 +185,41 @@ export default function Orders() {
       await api(`/api/orders/${deleteTarget._id}`, { method: "DELETE" });
       setOrders((prev) => prev.filter((o) => o._id !== deleteTarget._id));
       setTotal((t) => Math.max(0, t - 1));
+      setSelected((prev) => { const n = new Set(prev); n.delete(String(deleteTarget._id)); return n; });
       setDeleteTarget(null);
     } catch (e) {
       alert(e.message);
     } finally {
       setDeleting(false);
     }
+  }
+
+  // Selection helpers.
+  const pageIds = orders.map((o) => String(o._id));
+  const allPageSelected = pageIds.length > 0 && pageIds.every((id) => selected.has(id));
+  const somePageSelected = pageIds.some((id) => selected.has(id));
+
+  function toggleRow(id) {
+    setSelected((prev) => {
+      const n = new Set(prev);
+      if (n.has(id)) n.delete(id); else n.add(id);
+      return n;
+    });
+  }
+
+  function togglePage() {
+    setSelected((prev) => {
+      const n = new Set(prev);
+      if (allPageSelected) pageIds.forEach((id) => n.delete(id));
+      else pageIds.forEach((id) => n.add(id));
+      return n;
+    });
+  }
+
+  function printSelected() {
+    const ids = [...selected];
+    if (!ids.length) return;
+    navigate(`/print/bulk?ids=${ids.join(",")}`);
   }
 
   function changeFilter(setter) {
@@ -289,11 +328,58 @@ export default function Orders() {
         </Alert>
       )}
 
+      {/* Selection action toolbar */}
+      {selected.size > 0 && (
+        <Stack
+          direction="row"
+          spacing={1}
+          alignItems="center"
+          sx={{
+            mb: 1.5,
+            px: 2,
+            py: 1,
+            borderRadius: 2,
+            bgcolor: "secondary.main",
+            color: "white",
+          }}
+        >
+          <Chip
+            label={`${selected.size} selected`}
+            size="small"
+            sx={{ bgcolor: "rgba(255,255,255,0.2)", color: "white", fontWeight: 700 }}
+          />
+          <Box sx={{ flexGrow: 1 }} />
+          <Button
+            size="small"
+            variant="contained"
+            startIcon={<PrintOutlinedIcon />}
+            onClick={printSelected}
+            sx={{ bgcolor: "white", color: "secondary.main", "&:hover": { bgcolor: "grey.100" } }}
+          >
+            Print {selected.size} order{selected.size === 1 ? "" : "s"}
+          </Button>
+          <Tooltip title="Clear selection">
+            <IconButton size="small" onClick={() => setSelected(new Set())} sx={{ color: "white" }}>
+              <CloseIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        </Stack>
+      )}
+
       <Card>
         <TableContainer sx={{ maxWidth: "100%" }}>
           <Table sx={{ minWidth: 1220 }} size="small">
             <TableHead>
               <TableRow>
+                <TableCell padding="checkbox">
+                  <Checkbox
+                    size="small"
+                    checked={allPageSelected}
+                    indeterminate={somePageSelected && !allPageSelected}
+                    onChange={togglePage}
+                    disabled={orders.length === 0}
+                  />
+                </TableCell>
                 <TableCell>Source</TableCell>
                 <TableCell>Photos</TableCell>
                 <TableCell>Customer</TableCell>
@@ -312,7 +398,7 @@ export default function Orders() {
                 <TableSkeleton rows={rowsPerPage > 10 ? 8 : rowsPerPage} cols={11} />
               ) : orders.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={11} align="center" sx={{ py: 6, color: "text.secondary" }}>
+                  <TableCell colSpan={12} align="center" sx={{ py: 6, color: "text.secondary" }}>
                     No orders found.
                   </TableCell>
                 </TableRow>
@@ -323,9 +409,16 @@ export default function Orders() {
                     <TableRow
                       key={o._id}
                       hover
-                      // Coloured edge marks where the order came from.
-                      sx={{ "& > td:first-of-type": { boxShadow: `inset 4px 0 0 ${sourceColor(o.source)}` } }}
+                      selected={selected.has(String(o._id))}
+                      sx={{ "& > td:nth-of-type(2)": { boxShadow: `inset 4px 0 0 ${sourceColor(o.source)}` } }}
                     >
+                      <TableCell padding="checkbox">
+                        <Checkbox
+                          size="small"
+                          checked={selected.has(String(o._id))}
+                          onChange={() => toggleRow(String(o._id))}
+                        />
+                      </TableCell>
                       <TableCell>
                         <SourceChip source={o.source} />
                         {o.externalOrderId && (

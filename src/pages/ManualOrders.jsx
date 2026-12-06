@@ -6,6 +6,8 @@ import {
   Box,
   Button,
   Card,
+  Checkbox,
+  Chip,
   CircularProgress,
   Dialog,
   DialogActions,
@@ -34,7 +36,9 @@ import AddIcon from "@mui/icons-material/Add";
 import RefreshIcon from "@mui/icons-material/Refresh";
 import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutlined";
+import PrintOutlinedIcon from "@mui/icons-material/PrintOutlined";
 import PictureAsPdfOutlinedIcon from "@mui/icons-material/PictureAsPdfOutlined";
+import CloseIcon from "@mui/icons-material/Close";
 import { api } from "../api.js";
 import {
   PageHeader,
@@ -66,6 +70,7 @@ export default function ManualOrders() {
   const [orders, setOrders] = useState([]);
   const [total, setTotal] = useState(0);
   const [counts, setCounts] = useState({});
+  const [selected, setSelected] = useState(new Set());
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(PAGE_SIZE);
   const [source, setSource] = useState("");
@@ -100,6 +105,9 @@ export default function ManualOrders() {
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
   }, [page, rowsPerPage, source, status, agent, entry, searchDebounced]);
+
+  // Clear selection on page/filter change.
+  useEffect(() => { setSelected(new Set()); }, [page, rowsPerPage, source, status, agent, entry, searchDebounced]);
 
   useEffect(() => {
     const t = setTimeout(() => {
