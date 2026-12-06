@@ -214,9 +214,9 @@ function Frame({ globalIndex, src, adj, nat, fw, fh, left, top, selected, cutLin
       {showInfo && orderInfo && (
         <div
           className="bp-order-id"
-          title={"Order #" + orderInfo.shortId}
+          title={orderInfo.displayId}
         >
-          #{orderInfo.shortId}
+          {orderInfo.displayId}
         </div>
       )}
 
@@ -267,12 +267,13 @@ export default function BulkPrintSheet() {
   const frames = useMemo(() => {
     const list = [];
     for (const o of orders) {
-      const shortId      = String(o._id).slice(-8);
-      const imgs         = o.images || [];
+      const shortId = String(o._id).slice(-8);
+      const displayId = o.externalOrderId || shortId;
+      const imgs = o.images || [];
       imgs.forEach((url, j) => {
         list.push({
           src: imgSrc(url),
-          orderInfo: { shortId },
+          orderInfo: { displayId },
         });
       });
     }
@@ -434,7 +435,7 @@ export default function BulkPrintSheet() {
             <Box key={o._id} sx={{ display: "flex", alignItems: "center", gap: 1 }}>
               <Box sx={{ width: 6, height: 6, borderRadius: "50%", bgcolor: sourceColor(o.source), flexShrink: 0 }} />
               <Typography variant="caption" noWrap sx={{ flex: 1, minWidth: 0 }}>
-                #{String(o._id).slice(-8)} · {o.user?.name || o.customerName || "—"}
+                {o.externalOrderId || ("#" + String(o._id).slice(-8))} · {o.user?.name || o.customerName || "—"}
               </Typography>
               <Typography variant="caption" color="text.secondary">{(o.images || []).length} 📷</Typography>
             </Box>
