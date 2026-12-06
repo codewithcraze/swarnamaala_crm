@@ -47,6 +47,7 @@ import FitScreenOutlinedIcon from "@mui/icons-material/FitScreenOutlined";
 import CropFreeIcon from "@mui/icons-material/CropFree";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import { api } from "../api.js";
+import { sourceColor } from "../components/ui.jsx";
 
 /* ─── constants ─────────────────────────────────────────────────── */
 const A4 = { w: 210, h: 297 };
