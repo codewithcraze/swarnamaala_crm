@@ -47,7 +47,6 @@ import FitScreenOutlinedIcon from "@mui/icons-material/FitScreenOutlined";
 import CropFreeIcon from "@mui/icons-material/CropFree";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import { api } from "../api.js";
-import { sourceLabel, sourceColor } from "../components/ui.jsx";
 
 /* ─── constants ─────────────────────────────────────────────────── */
 const A4 = { w: 210, h: 297 };
@@ -210,25 +209,13 @@ function Frame({ globalIndex, src, adj, nat, fw, fh, left, top, selected, cutLin
     >
       {photo}
 
-      {/* ── order-info overlay ── */}
+      {/* ── order-id strip: bottom-right, flush to edge, no margin ── */}
       {showInfo && orderInfo && (
-        <div className="bp-info" style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
-          {/* top-left: source */}
-          <span className="bp-badge bp-tl" style={{ background: sourceColor(orderInfo.source) }}>
-            {sourceLabel(orderInfo.source)}
-          </span>
-          {/* top-right: photo N/total */}
-          <span className="bp-badge bp-tr">
-            {orderInfo.photoIndex + 1}/{orderInfo.photoTotal}
-          </span>
-          {/* bottom-left: order short id */}
-          <span className="bp-badge bp-bl" style={{ fontFamily: "monospace" }}>
-            #{orderInfo.shortId}
-          </span>
-          {/* bottom-right: customer name */}
-          <span className="bp-badge bp-br" style={{ maxWidth: "55%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-            {orderInfo.customerName}
-          </span>
+        <div
+          className="bp-order-id"
+          title={"Order #" + orderInfo.shortId}
+        >
+          #{orderInfo.shortId}
         </div>
       )}
 
@@ -280,12 +267,11 @@ export default function BulkPrintSheet() {
     const list = [];
     for (const o of orders) {
       const shortId      = String(o._id).slice(-8);
-      const customerName = o.user?.name || o.customerName || "—";
       const imgs         = o.images || [];
       imgs.forEach((url, j) => {
         list.push({
           src: imgSrc(url),
-          orderInfo: { shortId, customerName, source: o.source || "website", photoIndex: j, photoTotal: imgs.length },
+          orderInfo: { shortId },
         });
       });
     }
@@ -368,18 +354,18 @@ export default function BulkPrintSheet() {
       background: rgba(15,23,42,.72); color:#fff;
       font: 600 2.5mm/5mm Inter,sans-serif; text-align:center; pointer-events:none;
     }
-    .bp-badge {
+    .bp-order-id {
       position: absolute;
-      background: rgba(15,23,42,.72); color:#fff;
-      font: 600 2.3mm/1 Inter,sans-serif;
-      padding: 0.6mm 1.2mm; border-radius: 1.2mm;
+      bottom: 0;
+      right: 0;
+      background: rgba(15,23,42,.65);
+      color: #fff;
+      font: 600 1.9mm/1 Inter,sans-serif;
+      padding: 0.5mm 1mm 0.5mm 1.2mm;
+      border-top-left-radius: 1mm;
       pointer-events: none;
-    }
-    .bp-tl { top: 1.5mm; left: 1.5mm; }
-    .bp-tr { top: 1.5mm; right: 1.5mm; }
-    .bp-bl { bottom: 1.5mm; left: 1.5mm; }
-    .bp-br { bottom: 1.5mm; right: 1.5mm; }
-    @media print {
+      letter-spacing: 0.02em;
+    }    @media print {
       @page { size: A4 ${settings.orientation}; margin: 0; }
       html,body,#root { background:#fff!important; margin:0!important; padding:0!important; }
       .no-print { display:none!important; }
