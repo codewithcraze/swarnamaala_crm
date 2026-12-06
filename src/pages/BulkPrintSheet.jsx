@@ -53,9 +53,11 @@ import { sourceColor } from "../components/ui.jsx";
 const A4 = { w: 210, h: 297 };
 const DEFAULT_FRAME = { w: 65, h: 90 };
 const PRESETS = [
-  { id: "65x90",   label: "65 × 90 mm (standard)", w: 65, h: 90 },
-  { id: "55x85",   label: "55 × 85 mm",             w: 55, h: 85 },
-  { id: "custom",  label: "Custom size" },
+  { id: "65x90",  label: "65 × 90 mm (standard)", w: 65, h: 90 },
+  { id: "67x94",  label: "67 × 94 mm",             w: 67, h: 94 },
+  { id: "75x92",  label: "75 × 92 mm",             w: 75, h: 92 },
+  { id: "55x85",  label: "55 × 85 mm",             w: 55, h: 85 },
+  { id: "custom", label: "Custom size" },
 ];
 const DEFAULT_SETTINGS = {
   preset: "65x90",
