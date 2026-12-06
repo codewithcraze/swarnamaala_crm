@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+﻿import { useCallback, useEffect, useState } from "react";
 import { Link as RouterLink, useNavigate } from "react-router-dom";
 import {
   Alert,
@@ -106,23 +106,15 @@ export default function ManualOrders() {
       .finally(() => setLoading(false));
   }, [page, rowsPerPage, source, status, agent, entry, searchDebounced]);
 
-  // Clear selection on page/filter change.
   useEffect(() => { setSelected(new Set()); }, [page, rowsPerPage, source, status, agent, entry, searchDebounced]);
 
   useEffect(() => {
-    const t = setTimeout(() => {
-      setSearchDebounced(search.trim());
-      setPage(0);
-    }, 350);
+    const t = setTimeout(() => { setSearchDebounced(search.trim()); setPage(0); }, 350);
     return () => clearTimeout(t);
   }, [search]);
 
-  useEffect(() => {
-    load();
-  }, [load]);
+  useEffect(() => { load(); }, [load]);
 
-  // Fixed tabs, plus any other platform that has orders (e.g. WhatsApp from
-  // the send-photos page).
   const tabSources = [...MANUAL_SOURCES, ...Object.keys(counts).filter((s) => s && !MANUAL_SOURCES.includes(s))];
   const allCount = Object.values(counts).reduce((n, c) => n + c, 0);
 
@@ -135,11 +127,8 @@ export default function ManualOrders() {
     try {
       await api(`/api/orders/${id}/${path}`, { method: "PATCH", body: JSON.stringify(body) });
       patchRow(id, changes);
-    } catch (e) {
-      alert(e.message);
-    } finally {
-      setBusyId(null);
-    }
+    } catch (e) { alert(e.message); }
+    finally { setBusyId(null); }
   }
 
   async function updateAgent(id, agentId) {
@@ -147,11 +136,8 @@ export default function ManualOrders() {
     try {
       const d = await assignAgent(id, agentId);
       patchRow(id, { agent: d.agent ? { _id: agentId, name: d.agent.name } : null });
-    } catch (e) {
-      alert(e.message);
-    } finally {
-      setBusyId(null);
-    }
+    } catch (e) { alert(e.message); }
+    finally { setBusyId(null); }
   }
 
   async function confirmDelete() {
@@ -161,23 +147,45 @@ export default function ManualOrders() {
       setDeleteTarget(null);
       setToast("Order deleted.");
       load();
-    } catch (e) {
-      alert(e.message);
-    } finally {
-      setDeleting(false);
-    }
+    } catch (e) { alert(e.message); }
+    finally { setDeleting(false); }
   }
 
-  const filterChange = (setter) => (e) => {
-    setter(e.target.value);
-    setPage(0);
-  };
+  const filterChange = (setter) => (e) => { setter(e.target.value); setPage(0); };
+
+  // ── selection helpers ──────────────────────────────────────────────
+  const pageIds = orders.map((o) => String(o._id));
+  const allPageSelected = pageIds.length > 0 && pageIds.every((id) => selected.has(id));
+  const somePageSelected = pageIds.some((id) => selected.has(id));
+
+  function toggleRow(id) {
+    setSelected((prev) => {
+      const n = new Set(prev);
+      if (n.has(id)) n.delete(id); else n.add(id);
+      return n;
+    });
+  }
+
+  function togglePage() {
+    setSelected((prev) => {
+      const n = new Set(prev);
+      if (allPageSelected) pageIds.forEach((id) => n.delete(id));
+      else pageIds.forEach((id) => n.add(id));
+      return n;
+    });
+  }
+
+  function printSelected() {
+    const ids = [...selected];
+    if (!ids.length) return;
+    navigate("/print/bulk?ids=" + ids.join(","));
+  }
 
   return (
     <Box>
       <PageHeader
         title="Marketplace orders"
-        subtitle="Meesho, Flipkart, Amazon and Self orders: sent by customers through the send-photos page or added here by hand. Kept separate from the main Orders list."
+        subtitle="Meesho, Flipkart, Amazon and Self orders: sent by customers through the send-photos page or added here by hand."
         action={
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => setAddOpen(true)}>
             Add order
@@ -187,38 +195,28 @@ export default function ManualOrders() {
 
       <Tabs
         value={source}
-        onChange={(_e, v) => {
-          setSource(v);
-          setPage(0);
-        }}
+        onChange={(_e, v) => { setSource(v); setPage(0); }}
         variant="scrollable"
         allowScrollButtonsMobile
         sx={{ mb: 2, borderBottom: 1, borderColor: "divider" }}
       >
-        <Tab value="" label={`All (${allCount})`} />
+        <Tab value="" label={"All (" + allCount + ")"} />
         {tabSources.map((s) => (
           <Tab
             key={s}
             value={s}
-            label={`${sourceLabel(s)} (${counts[s] || 0})`}
+            label={sourceLabel(s) + " (" + (counts[s] || 0) + ")"}
             sx={{ "&.Mui-selected": { color: sourceColor(s) } }}
           />
         ))}
       </Tabs>
 
       <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} sx={{ mb: 2, alignItems: { sm: "center" } }}>
-        <TextField
-          size="small"
-          label="Search name, phone or order ID"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          sx={{ minWidth: 260 }}
-        />
+        <TextField size="small" label="Search name, phone or order ID" value={search}
+          onChange={(e) => setSearch(e.target.value)} sx={{ minWidth: 260 }} />
         <TextField select size="small" label="Status" value={status} onChange={filterChange(setStatus)} sx={{ minWidth: 150 }}>
           <MenuItem value="">All statuses</MenuItem>
-          {STATUSES.map((s) => (
-            <MenuItem key={s} value={s} sx={{ textTransform: "capitalize" }}>{s}</MenuItem>
-          ))}
+          {STATUSES.map((s) => <MenuItem key={s} value={s} sx={{ textTransform: "capitalize" }}>{s}</MenuItem>)}
         </TextField>
         <TextField select size="small" label="Added by" value={entry} onChange={filterChange(setEntry)} sx={{ minWidth: 170 }}>
           <MenuItem value="">Everyone</MenuItem>
@@ -228,29 +226,48 @@ export default function ManualOrders() {
         <TextField select size="small" label="Agent" value={agent} onChange={filterChange(setAgent)} sx={{ minWidth: 150 }}>
           <MenuItem value="">All agents</MenuItem>
           <MenuItem value="none">No agent</MenuItem>
-          {agents.map((a) => (
-            <MenuItem key={a._id} value={a._id}>{a.name}</MenuItem>
-          ))}
+          {agents.map((a) => <MenuItem key={a._id} value={a._id}>{a.name}</MenuItem>)}
         </TextField>
-        <Button
-          variant="outlined"
-          color="inherit"
+        <Button variant="outlined" color="inherit"
           startIcon={loading ? <CircularProgress size={16} /> : <RefreshIcon />}
-          onClick={load}
-          disabled={loading}
-          sx={{ borderColor: "divider", color: "text.secondary" }}
-        >
+          onClick={load} disabled={loading}
+          sx={{ borderColor: "divider", color: "text.secondary" }}>
           Refresh
         </Button>
       </Stack>
 
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
+      {/* ── selection toolbar ── */}
+      {selected.size > 0 && (
+        <Stack direction="row" spacing={1} alignItems="center"
+          sx={{ mb: 1.5, px: 2, py: 1, borderRadius: 2, bgcolor: "secondary.main" }}>
+          <Chip label={selected.size + " selected"} size="small"
+            sx={{ bgcolor: "rgba(255,255,255,0.2)", color: "white", fontWeight: 700 }} />
+          <Box sx={{ flexGrow: 1 }} />
+          <Button size="small" variant="contained" startIcon={<PrintOutlinedIcon />}
+            onClick={printSelected}
+            sx={{ bgcolor: "white", color: "secondary.main", "&:hover": { bgcolor: "grey.100" } }}>
+            Print {selected.size} order{selected.size === 1 ? "" : "s"}
+          </Button>
+          <Tooltip title="Clear selection">
+            <IconButton size="small" onClick={() => setSelected(new Set())} sx={{ color: "white" }}>
+              <CloseIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        </Stack>
+      )}
+
       <Card>
         <TableContainer>
           <Table size="small" sx={{ minWidth: 1100 }}>
             <TableHead>
               <TableRow>
+                <TableCell padding="checkbox">
+                  <Checkbox size="small" checked={allPageSelected}
+                    indeterminate={somePageSelected && !allPageSelected}
+                    onChange={togglePage} disabled={orders.length === 0} />
+                </TableCell>
                 <TableCell>Source / order ID</TableCell>
                 <TableCell>Photos</TableCell>
                 <TableCell>Customer</TableCell>
@@ -266,11 +283,11 @@ export default function ManualOrders() {
             </TableHead>
             <TableBody>
               {loading ? (
-                <TableSkeleton rows={6} cols={11} />
+                <TableSkeleton rows={6} cols={12} />
               ) : orders.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={11} align="center" sx={{ py: 6, color: "text.secondary" }}>
-                    No orders here yet. Use “Add order” to create one.
+                  <TableCell colSpan={12} align="center" sx={{ py: 6, color: "text.secondary" }}>
+                    No orders here yet. Use &ldquo;Add order&rdquo; to create one.
                   </TableCell>
                 </TableRow>
               ) : (
@@ -278,22 +295,26 @@ export default function ManualOrders() {
                   <TableRow
                     key={o._id}
                     hover
-                    sx={{ "& > td:first-of-type": { boxShadow: `inset 4px 0 0 ${sourceColor(o.source)}` } }}
+                    selected={selected.has(String(o._id))}
+                    sx={{ "& > td:nth-of-type(2)": { boxShadow: "inset 4px 0 0 " + sourceColor(o.source) } }}
                   >
+                    <TableCell padding="checkbox">
+                      <Checkbox size="small"
+                        checked={selected.has(String(o._id))}
+                        onChange={() => toggleRow(String(o._id))} />
+                    </TableCell>
                     <TableCell>
                       <SourceChip source={o.source} />
                       {o.externalOrderId && (
-                        <Typography variant="caption" display="block" sx={{ mt: 0.5, fontFamily: "monospace", fontWeight: 600 }}>
+                        <Typography variant="caption" display="block"
+                          sx={{ mt: 0.5, fontFamily: "monospace", fontWeight: 600 }}>
                           {o.externalOrderId}
                         </Typography>
                       )}
                     </TableCell>
                     <TableCell>
-                      <Avatar
-                        variant="rounded"
-                        src={fileSrc(o.images?.[0]) || undefined}
-                        sx={{ width: 40, height: 40, fontSize: 13, bgcolor: "action.hover", color: "text.secondary" }}
-                      >
+                      <Avatar variant="rounded" src={fileSrc(o.images?.[0]) || undefined}
+                        sx={{ width: 40, height: 40, fontSize: 13, bgcolor: "action.hover", color: "text.secondary" }}>
                         {o.images?.length || 0}
                       </Avatar>
                       {o.images?.length > 1 && (
@@ -301,7 +322,9 @@ export default function ManualOrders() {
                       )}
                     </TableCell>
                     <TableCell>
-                      <Typography variant="body2" sx={{ fontWeight: 600 }}>{o.customerName || o.user?.name || "—"}</Typography>
+                      <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                        {o.customerName || o.user?.name || "—"}
+                      </Typography>
                       <Typography variant="caption" color="text.secondary" display="block">
                         {o.customerPhone || o.user?.phone || o.shippingAddress?.phone}
                       </Typography>
@@ -310,21 +333,17 @@ export default function ManualOrders() {
                       </Typography>
                     </TableCell>
                     <TableCell>
-                      <AgentSelect
-                        agents={agents}
-                        value={o.agent?._id || o.agent || ""}
-                        disabled={busyId === o._id}
-                        onChange={(id) => updateAgent(o._id, id)}
-                        label=""
-                        sx={{ minWidth: 130, "& .MuiInputBase-root": { fontSize: 12, height: 30 } }}
-                      />
+                      <AgentSelect agents={agents} value={o.agent?._id || o.agent || ""}
+                        disabled={busyId === o._id} onChange={(id) => updateAgent(o._id, id)}
+                        label="" sx={{ minWidth: 130, "& .MuiInputBase-root": { fontSize: 12, height: 30 } }} />
                     </TableCell>
                     <TableCell>{o.quantity}</TableCell>
-                    <TableCell>{o.total > 0 ? `${RS}${o.total}` : "—"}</TableCell>
+                    <TableCell>{o.total > 0 ? RS + o.total : "—"}</TableCell>
                     <TableCell>
                       {o.labelUrl ? (
                         <Tooltip title="Open label PDF">
-                          <IconButton size="small" color="error" component="a" href={fileSrc(o.labelUrl)} target="_blank" rel="noreferrer">
+                          <IconButton size="small" color="error" component="a"
+                            href={fileSrc(o.labelUrl)} target="_blank" rel="noreferrer">
                             <PictureAsPdfOutlinedIcon fontSize="small" />
                           </IconButton>
                         </Tooltip>
@@ -333,29 +352,17 @@ export default function ManualOrders() {
                       )}
                     </TableCell>
                     <TableCell>
-                      <Select
-                        size="small"
-                        value={o.paymentStatus || "unpaid"}
-                        disabled={busyId === o._id}
+                      <Select size="small" value={o.paymentStatus || "unpaid"} disabled={busyId === o._id}
                         onChange={(e) => update(o._id, "payment", { paymentStatus: e.target.value }, { paymentStatus: e.target.value })}
-                        sx={{ fontSize: 12, height: 30, textTransform: "capitalize" }}
-                      >
-                        {PAYMENTS.map((p) => (
-                          <MenuItem key={p} value={p} sx={{ textTransform: "capitalize" }}>{p}</MenuItem>
-                        ))}
+                        sx={{ fontSize: 12, height: 30, textTransform: "capitalize" }}>
+                        {PAYMENTS.map((p) => <MenuItem key={p} value={p} sx={{ textTransform: "capitalize" }}>{p}</MenuItem>)}
                       </Select>
                     </TableCell>
                     <TableCell>
-                      <Select
-                        size="small"
-                        value={o.status || "pending"}
-                        disabled={busyId === o._id}
+                      <Select size="small" value={o.status || "pending"} disabled={busyId === o._id}
                         onChange={(e) => update(o._id, "status", { status: e.target.value }, { status: e.target.value })}
-                        sx={{ fontSize: 12, height: 30, textTransform: "capitalize" }}
-                      >
-                        {STATUSES.map((s) => (
-                          <MenuItem key={s} value={s} sx={{ textTransform: "capitalize" }}>{s}</MenuItem>
-                        ))}
+                        sx={{ fontSize: 12, height: 30, textTransform: "capitalize" }}>
+                        {STATUSES.map((s) => <MenuItem key={s} value={s} sx={{ textTransform: "capitalize" }}>{s}</MenuItem>)}
                       </Select>
                     </TableCell>
                     <TableCell>
@@ -366,12 +373,13 @@ export default function ManualOrders() {
                     <TableCell align="right">
                       <Stack direction="row" spacing={0.5} justifyContent="flex-end">
                         <Tooltip title="View order">
-                          <IconButton component={RouterLink} to={`/orders/${o._id}`} size="small" color="secondary">
+                          <IconButton component={RouterLink} to={"/orders/" + o._id} size="small" color="secondary">
                             <VisibilityOutlinedIcon fontSize="small" />
                           </IconButton>
                         </Tooltip>
                         <Tooltip title="Delete order">
-                          <IconButton size="small" color="error" disabled={busyId === o._id} onClick={() => setDeleteTarget(o)}>
+                          <IconButton size="small" color="error" disabled={busyId === o._id}
+                            onClick={() => setDeleteTarget(o)}>
                             <DeleteOutlineIcon fontSize="small" />
                           </IconButton>
                         </Tooltip>
@@ -383,55 +391,39 @@ export default function ManualOrders() {
             </TableBody>
           </Table>
         </TableContainer>
-        <TablePagination
-          component="div"
-          count={total}
-          page={page}
-          onPageChange={(_e, p) => setPage(p)}
-          rowsPerPage={rowsPerPage}
-          onRowsPerPageChange={(e) => {
-            setRowsPerPage(parseInt(e.target.value, 10));
-            setPage(0);
-          }}
-          rowsPerPageOptions={PAGE_SIZE_OPTIONS}
-        />
+        <TablePagination component="div" count={total} page={page}
+          onPageChange={(_e, p) => setPage(p)} rowsPerPage={rowsPerPage}
+          onRowsPerPageChange={(e) => { setRowsPerPage(parseInt(e.target.value, 10)); setPage(0); }}
+          rowsPerPageOptions={PAGE_SIZE_OPTIONS} />
       </Card>
 
-      <ManualOrderDialog
-        open={addOpen}
-        agents={agents}
+      <ManualOrderDialog open={addOpen} agents={agents}
         onClose={() => setAddOpen(false)}
-        onCreated={(o) => {
-          setAddOpen(false);
-          navigate(`/orders/${o._id}`);
-        }}
-      />
+        onCreated={(o) => { setAddOpen(false); navigate("/orders/" + o._id); }} />
 
       <Dialog open={Boolean(deleteTarget)} onClose={() => !deleting && setDeleteTarget(null)}>
         <DialogTitle>Delete this order?</DialogTitle>
         <DialogContent>
           <DialogContentText>
-            The {sourceLabel(deleteTarget?.source)} order {deleteTarget?.externalOrderId ? <b>{deleteTarget.externalOrderId}</b> : ""} for{" "}
-            <b>{deleteTarget?.customerName || deleteTarget?.user?.name || "this customer"}</b> will be permanently deleted, with its{" "}
-            {deleteTarget?.images?.length || 0} photo{deleteTarget?.images?.length === 1 ? "" : "s"}
-            {deleteTarget?.labelUrl ? " and label PDF" : ""}. This can't be undone.
+            The {sourceLabel(deleteTarget?.source)} order{" "}
+            {deleteTarget?.externalOrderId ? <b>{deleteTarget.externalOrderId}</b> : ""} for{" "}
+            <b>{deleteTarget?.customerName || deleteTarget?.user?.name || "this customer"}</b> will
+            be permanently deleted, with its {deleteTarget?.images?.length || 0} photo
+            {deleteTarget?.images?.length === 1 ? "" : "s"}
+            {deleteTarget?.labelUrl ? " and label PDF" : ""}. This cannot be undone.
           </DialogContentText>
         </DialogContent>
         <DialogActions>
           <Button color="inherit" onClick={() => setDeleteTarget(null)} disabled={deleting}>Cancel</Button>
-          <Button
-            color="error"
-            variant="contained"
-            onClick={confirmDelete}
-            disabled={deleting}
-            startIcon={deleting ? <CircularProgress size={16} color="inherit" /> : <DeleteOutlineIcon />}
-          >
+          <Button color="error" variant="contained" onClick={confirmDelete} disabled={deleting}
+            startIcon={deleting ? <CircularProgress size={16} color="inherit" /> : <DeleteOutlineIcon />}>
             {deleting ? "Deleting…" : "Delete"}
           </Button>
         </DialogActions>
       </Dialog>
 
-      <Snackbar open={!!toast} autoHideDuration={4000} onClose={() => setToast("")} message={toast} anchorOrigin={{ vertical: "bottom", horizontal: "center" }} />
+      <Snackbar open={!!toast} autoHideDuration={4000} onClose={() => setToast("")}
+        message={toast} anchorOrigin={{ vertical: "bottom", horizontal: "center" }} />
     </Box>
   );
 }

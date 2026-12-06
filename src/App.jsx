@@ -7,6 +7,7 @@ import Users from "./pages/Users.jsx";
 import Orders from "./pages/Orders.jsx";
 import OrderDetail from "./pages/OrderDetail.jsx";
 import ManualOrders from "./pages/ManualOrders.jsx";
+import BulkPrintSheet from "./pages/BulkPrintSheet.jsx";
 import PrintSheet from "./pages/PrintSheet.jsx";
 import Campaigns from "./pages/Campaigns.jsx";
 import CampaignEditor from "./pages/CampaignEditor.jsx";
@@ -30,6 +31,14 @@ export default function App() {
         element={
           <Protected>
             <PrintSheet />
+          </Protected>
+        }
+      />
+      <Route
+        path="/print/bulk"
+        element={
+          <Protected>
+            <BulkPrintSheet />
           </Protected>
         }
       />
