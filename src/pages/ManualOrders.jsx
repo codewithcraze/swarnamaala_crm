@@ -162,6 +162,7 @@ export default function ManualOrders() {
   const [suppliers, setSuppliers] = useState([]);
   const [syncing, setSyncing] = useState(false);
   const [syncProblems, setSyncProblems] = useState([]);
+  const [syncOff, setSyncOff] = useState(false);
   const [search, setSearch] = useState("");
   const [searchDebounced, setSearchDebounced] = useState("");
   const [loading, setLoading] = useState(true);
@@ -208,6 +209,12 @@ export default function ManualOrders() {
     setSyncing(true);
     try {
       const d = await api("/api/meesho/sync", { method: "POST", body: JSON.stringify({ force }) });
+      // Sync is switched off on this server (MEESHO_SYNC_ENABLED): no warnings.
+      setSyncOff(Boolean(d.disabled));
+      if (d.disabled) {
+        setSyncProblems([]);
+        return d;
+      }
       setSyncProblems((d.tokens || []).filter((t) => !t.ok).map((t) => `${t.label}: ${t.error}`));
       if (!d.skipped && (d.tokens || []).some((t) => t.ok)) {
         if (force) setToast(`Synced with Meesho: ${d.matched} order${d.matched === 1 ? "" : "s"} updated${d.unmatched ? `, ${d.unmatched} not in the CRM` : ""}.`);
@@ -370,11 +377,16 @@ export default function ManualOrders() {
           startIcon={loading || syncing ? <CircularProgress size={16} /> : <RefreshIcon />}
           onClick={refresh} disabled={loading || syncing}
           sx={{ borderColor: "divider", color: "text.secondary" }}>
-          {syncing ? "Syncing Meesho…" : "Refresh"}
+          {syncing && !syncOff ? "Syncing Meesho…" : "Refresh"}
         </Button>
       </Stack>
 
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+      {syncOff && (
+        <Alert severity="info" sx={{ mb: 2 }}>
+          Meesho sync is turned off on this server, so the Meesho column shows the last saved info.
+        </Alert>
+      )}
       {syncProblems.length > 0 && (
         <Alert severity="warning" sx={{ mb: 2 }} onClose={() => setSyncProblems([])}>
           Couldn&apos;t sync with Meesho. Orders below show the last saved info.

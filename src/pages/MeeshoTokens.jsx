@@ -198,7 +198,15 @@ export default function MeeshoTokens() {
   const [busyId, setBusyId] = useState(null);
   const [toast, setToast] = useState("");
   const [syncing, setSyncing] = useState(false);
+  // null = not known yet; false = MEESHO_SYNC_ENABLED isn't true on this server.
+  const [syncEnabled, setSyncEnabled] = useState(null);
   const paged = usePaged(tokens);
+
+  useEffect(() => {
+    api("/api/meesho/status")
+      .then((d) => setSyncEnabled(Boolean(d.enabled)))
+      .catch(() => setSyncEnabled(null));
+  }, []);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -220,6 +228,11 @@ export default function MeeshoTokens() {
     setSyncing(true);
     try {
       const d = await api("/api/meesho/sync", { method: "POST", body: JSON.stringify({ force: true }) });
+      if (d.disabled) {
+        setSyncEnabled(false);
+        setToast("Meesho sync is turned off on this server.");
+        return;
+      }
       const ok = d.tokens.filter((t) => t.ok).length;
       setToast(
         d.tokens.length === 0
@@ -273,7 +286,7 @@ export default function MeeshoTokens() {
               variant="outlined"
               color="inherit"
               onClick={syncNow}
-              disabled={syncing || activeCount === 0}
+              disabled={syncing || activeCount === 0 || syncEnabled === false}
               startIcon={syncing ? <CircularProgress size={16} /> : <SyncIcon />}
               sx={{ borderColor: "divider" }}
             >
@@ -286,6 +299,12 @@ export default function MeeshoTokens() {
         }
       />
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+      {syncEnabled === false && (
+        <Alert severity="info" sx={{ mb: 2 }}>
+          Meesho sync is turned off on this server. Set <b>MEESHO_SYNC_ENABLED=true</b> in the server&apos;s .env and restart it to
+          sync from here. Tokens can still be added and edited.
+        </Alert>
+      )}
 
       <Card>
         <TableContainer>
