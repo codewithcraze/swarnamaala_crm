@@ -1,8 +1,9 @@
-﻿import { useCallback, useEffect, useState } from "react";
+﻿import { useCallback, useEffect, useRef, useState } from "react";
 import { Link as RouterLink, useNavigate } from "react-router-dom";
 import {
   Alert,
   Avatar,
+  Badge,
   Box,
   Button,
   Card,
@@ -48,6 +49,8 @@ import {
   sourceLabel,
   sourceColor,
   MANUAL_SOURCES,
+  MEESHO_PHASES,
+  MeeshoPhaseChip,
   PAGE_SIZE,
   PAGE_SIZE_OPTIONS,
 } from "../components/ui.jsx";
@@ -64,6 +67,83 @@ function fileSrc(url) {
   return SITE_URL ? `${SITE_URL}${url}` : url;
 }
 
+const SLA_COLOR = { breaching_soon: "warning", breached: "error" };
+
+function phaseBadgeColor(phase) {
+  const c = MEESHO_PHASES.find((p) => p.id === phase)?.color;
+  return !c || c === "default" ? "secondary" : c;
+}
+
+// What the Meesho supplier panel says about an order: phase, AWB, label and
+// the dispatch-by date.
+function MeeshoInfo({ order }) {
+  if (order.source !== "meesho") {
+    return <Typography variant="caption" color="text.secondary">—</Typography>;
+  }
+  const info = order.orderInfoFromSupplier;
+  if (!info) return <MeeshoPhaseChip phase={null} />;
+  const sub = info.subOrders?.[0];
+  const productImage = info.productImage || sub?.image;
+  // Older syncs only stored the token name; show that until the next sync.
+  const supplier = info.supplierName || info.tokenLabel;
+  return (
+    <Stack direction="row" spacing={1} alignItems="flex-start">
+      {productImage && (
+        <Tooltip title={sub?.name || "Meesho product"}>
+          <Box
+            component="a"
+            href={productImage}
+            target="_blank"
+            rel="noreferrer"
+            sx={{ flexShrink: 0, display: "block", lineHeight: 0 }}
+          >
+            <Box
+              component="img"
+              src={productImage}
+              alt={sub?.name || "Meesho product"}
+              loading="lazy"
+              referrerPolicy="no-referrer"
+              sx={{ width: 44, height: 44, objectFit: "cover", borderRadius: 1, border: "1px solid", borderColor: "divider" }}
+            />
+          </Box>
+        </Tooltip>
+      )}
+    <Stack spacing={0.5} alignItems="flex-start" sx={{ minWidth: 0 }}>
+      {supplier && (
+        <Typography
+          variant="caption"
+          sx={{ fontWeight: 700, color: "secondary.main", lineHeight: 1.2 }}
+          title={[info.supplierName, info.supplierIdentifier, info.supplierId].filter(Boolean).join(" · ")}
+        >
+          {supplier}
+        </Typography>
+      )}
+      <MeeshoPhaseChip phase={info.phase} />
+      {info.awb && (
+        <Typography variant="caption" sx={{ fontFamily: "monospace", fontWeight: 600 }} title="AWB">
+          {info.awb}
+        </Typography>
+      )}
+      {info.packetId && (
+        <Typography variant="caption" color="text.secondary" sx={{ fontFamily: "monospace" }} title="Packet ID">
+          {info.packetId}
+        </Typography>
+      )}
+      {info.labelDownloaded != null && (
+        <Typography variant="caption" color={info.labelDownloaded ? "success.main" : "text.secondary"}>
+          {info.labelDownloaded ? "Label downloaded" : "Label not downloaded"}
+        </Typography>
+      )}
+      {sub?.dispatchBy && info.phase !== "shipped" && (
+        <Typography variant="caption" color={SLA_COLOR[sub.slaStatus] ? `${SLA_COLOR[sub.slaStatus]}.main` : "text.secondary"}>
+          Dispatch by {sub.dispatchBy}
+        </Typography>
+      )}
+    </Stack>
+    </Stack>
+  );
+}
+
 export default function ManualOrders() {
   const navigate = useNavigate();
   const { agents } = useAgents();
@@ -77,6 +157,11 @@ export default function ManualOrders() {
   const [status, setStatus] = useState("");
   const [agent, setAgent] = useState("");
   const [entry, setEntry] = useState("");
+  const [phase, setPhase] = useState("");
+  const [supplier, setSupplier] = useState("");
+  const [suppliers, setSuppliers] = useState([]);
+  const [syncing, setSyncing] = useState(false);
+  const [syncProblems, setSyncProblems] = useState([]);
   const [search, setSearch] = useState("");
   const [searchDebounced, setSearchDebounced] = useState("");
   const [loading, setLoading] = useState(true);
@@ -87,11 +172,14 @@ export default function ManualOrders() {
   const [deleting, setDeleting] = useState(false);
   const [toast, setToast] = useState("");
 
-  const load = useCallback(() => {
-    setLoading(true);
+  // silent = refresh the rows without flashing the loading skeleton.
+  const load = useCallback((silent = false) => {
+    if (silent !== true) setLoading(true);
     const p = new URLSearchParams({ page: String(page + 1), limit: String(rowsPerPage) });
     if (source) p.set("source", source);
     if (status) p.set("status", status);
+    if (phase) p.set("phase", phase);
+    if (supplier) p.set("supplier", supplier);
     if (agent) p.set("agent", agent);
     if (entry) p.set("entry", entry);
     if (searchDebounced) p.set("search", searchDebounced);
@@ -100,13 +188,52 @@ export default function ManualOrders() {
         setOrders(d.orders);
         setTotal(d.total);
         setCounts(d.sourceCounts || {});
+        setSuppliers(d.suppliers || []);
         setError("");
       })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
-  }, [page, rowsPerPage, source, status, agent, entry, searchDebounced]);
+  }, [page, rowsPerPage, source, status, phase, supplier, agent, entry, searchDebounced]);
 
-  useEffect(() => { setSelected(new Set()); }, [page, rowsPerPage, source, status, agent, entry, searchDebounced]);
+  useEffect(() => { setSelected(new Set()); }, [page, rowsPerPage, source, status, phase, supplier, agent, entry, searchDebounced]);
+
+  // Always points at the latest load(), so the one-time sync below reloads
+  // with the filters the user has by then.
+  const loadRef = useRef(load);
+  loadRef.current = load;
+
+  // Pull fresh phase / AWB / label info from the Meesho supplier panel, then
+  // reload the rows. force=false is skipped by the server if it just ran.
+  const syncMeesho = useCallback(async (force) => {
+    setSyncing(true);
+    try {
+      const d = await api("/api/meesho/sync", { method: "POST", body: JSON.stringify({ force }) });
+      setSyncProblems((d.tokens || []).filter((t) => !t.ok).map((t) => `${t.label}: ${t.error}`));
+      if (!d.skipped && (d.tokens || []).some((t) => t.ok)) {
+        if (force) setToast(`Synced with Meesho: ${d.matched} order${d.matched === 1 ? "" : "s"} updated${d.unmatched ? `, ${d.unmatched} not in the CRM` : ""}.`);
+      }
+      return d;
+    } catch (e) {
+      setSyncProblems([e.message]);
+      return null;
+    } finally {
+      setSyncing(false);
+    }
+  }, []);
+
+  // Sync when the page opens, and reload the rows once it finishes.
+  useEffect(() => {
+    syncMeesho(false).then((d) => {
+      if (d && !d.skipped && (d.tokens || []).some((t) => t.ok)) loadRef.current(true);
+    });
+  }, [syncMeesho]);
+
+  function refresh() {
+    load();
+    syncMeesho(true).then((d) => {
+      if (d && (d.tokens || []).some((t) => t.ok)) load(true);
+    });
+  }
 
   useEffect(() => {
     const t = setTimeout(() => { setSearchDebounced(search.trim()); setPage(0); }, 350);
@@ -218,6 +345,17 @@ export default function ManualOrders() {
           <MenuItem value="">All statuses</MenuItem>
           {STATUSES.map((s) => <MenuItem key={s} value={s} sx={{ textTransform: "capitalize" }}>{s}</MenuItem>)}
         </TextField>
+        <TextField select size="small" label="Meesho phase" value={phase} onChange={filterChange(setPhase)} sx={{ minWidth: 160 }}>
+          <MenuItem value="">All phases</MenuItem>
+          {MEESHO_PHASES.map((p) => <MenuItem key={p.id} value={p.id}>{p.label}</MenuItem>)}
+          <MenuItem value="none">Not synced</MenuItem>
+        </TextField>
+        {suppliers.length > 0 && (
+          <TextField select size="small" label="Supplier" value={supplier} onChange={filterChange(setSupplier)} sx={{ minWidth: 170 }}>
+            <MenuItem value="">All suppliers</MenuItem>
+            {suppliers.map((s) => <MenuItem key={s} value={s}>{s}</MenuItem>)}
+          </TextField>
+        )}
         <TextField select size="small" label="Added by" value={entry} onChange={filterChange(setEntry)} sx={{ minWidth: 170 }}>
           <MenuItem value="">Everyone</MenuItem>
           <MenuItem value="photo-link">Customer (send-photos)</MenuItem>
@@ -229,14 +367,22 @@ export default function ManualOrders() {
           {agents.map((a) => <MenuItem key={a._id} value={a._id}>{a.name}</MenuItem>)}
         </TextField>
         <Button variant="outlined" color="inherit"
-          startIcon={loading ? <CircularProgress size={16} /> : <RefreshIcon />}
-          onClick={load} disabled={loading}
+          startIcon={loading || syncing ? <CircularProgress size={16} /> : <RefreshIcon />}
+          onClick={refresh} disabled={loading || syncing}
           sx={{ borderColor: "divider", color: "text.secondary" }}>
-          Refresh
+          {syncing ? "Syncing Meesho…" : "Refresh"}
         </Button>
       </Stack>
 
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+      {syncProblems.length > 0 && (
+        <Alert severity="warning" sx={{ mb: 2 }} onClose={() => setSyncProblems([])}>
+          Couldn&apos;t sync with Meesho. Orders below show the last saved info.
+          {syncProblems.map((m, i) => (
+            <Typography key={i} variant="caption" display="block">{m}</Typography>
+          ))}
+        </Alert>
+      )}
 
       {/* ── selection toolbar ── */}
       {selected.size > 0 && (
@@ -260,7 +406,7 @@ export default function ManualOrders() {
 
       <Card>
         <TableContainer>
-          <Table size="small" sx={{ minWidth: 1100 }}>
+          <Table size="small" sx={{ minWidth: 1300 }}>
             <TableHead>
               <TableRow>
                 <TableCell padding="checkbox">
@@ -270,6 +416,7 @@ export default function ManualOrders() {
                 </TableCell>
                 <TableCell>Source / order ID</TableCell>
                 <TableCell>Photos</TableCell>
+                <TableCell>Meesho</TableCell>
                 <TableCell>Customer</TableCell>
                 <TableCell>Agent</TableCell>
                 <TableCell>Qty</TableCell>
@@ -283,10 +430,10 @@ export default function ManualOrders() {
             </TableHead>
             <TableBody>
               {loading ? (
-                <TableSkeleton rows={6} cols={12} />
+                <TableSkeleton rows={6} cols={13} />
               ) : orders.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={12} align="center" sx={{ py: 6, color: "text.secondary" }}>
+                  <TableCell colSpan={13} align="center" sx={{ py: 6, color: "text.secondary" }}>
                     No orders here yet. Use &ldquo;Add order&rdquo; to create one.
                   </TableCell>
                 </TableRow>
@@ -313,14 +460,23 @@ export default function ManualOrders() {
                       )}
                     </TableCell>
                     <TableCell>
-                      <Avatar variant="rounded" src={fileSrc(o.images?.[0]) || undefined}
-                        sx={{ width: 40, height: 40, fontSize: 13, bgcolor: "action.hover", color: "text.secondary" }}>
-                        {o.images?.length || 0}
-                      </Avatar>
+                      <Badge
+                        overlap="rectangular"
+                        variant="dot"
+                        invisible={!o.orderInfoFromSupplier}
+                        color={phaseBadgeColor(o.orderInfoFromSupplier?.phase)}
+                        title={o.orderInfoFromSupplier ? "Meesho: " + o.orderInfoFromSupplier.phase : undefined}
+                      >
+                        <Avatar variant="rounded" src={fileSrc(o.images?.[0]) || undefined}
+                          sx={{ width: 40, height: 40, fontSize: 13, bgcolor: "action.hover", color: "text.secondary" }}>
+                          {o.images?.length || 0}
+                        </Avatar>
+                      </Badge>
                       {o.images?.length > 1 && (
-                        <Typography variant="caption" color="text.secondary">+{o.images.length - 1}</Typography>
+                        <Typography variant="caption" color="text.secondary" display="block">+{o.images.length - 1}</Typography>
                       )}
                     </TableCell>
+                    <TableCell><MeeshoInfo order={o} /></TableCell>
                     <TableCell>
                       <Typography variant="body2" sx={{ fontWeight: 600 }}>
                         {o.customerName || o.user?.name || "—"}

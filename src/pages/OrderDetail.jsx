@@ -40,6 +40,7 @@ import {
   SourceChip,
   sourceLabel,
   isMarketplaceOrder,
+  MeeshoPhaseChip,
 } from "../components/ui.jsx";
 import { EditOrderDialog, EditCustomerDialog, ResetPasswordDialog, DeleteUserDialog, GenerateCredentialsDialog } from "../components/OrderDialogs.jsx";
 import OrderNotes from "../components/OrderNotes.jsx";
@@ -406,6 +407,69 @@ export default function OrderDetail() {
                       {order.externalOrderId || "—"}
                     </Box>
                   </Typography>
+                  {order.source === "meesho" && (
+                    <Box sx={{ mt: 1.5, pt: 1.5, borderTop: "1px solid", borderColor: "divider" }}>
+                      <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.5 }}>
+                        <Typography variant="caption" color="text.secondary">Meesho supplier panel</Typography>
+                        <MeeshoPhaseChip phase={order.orderInfoFromSupplier?.phase} />
+                      </Stack>
+                      {order.orderInfoFromSupplier ? (
+                        <>
+                          {(order.orderInfoFromSupplier.supplierName || order.orderInfoFromSupplier.tokenLabel) && (
+                            <Typography variant="body2" color="text.secondary">
+                              Supplier:{" "}
+                              <Box component="b" sx={{ color: "text.primary" }}>
+                                {order.orderInfoFromSupplier.supplierName || order.orderInfoFromSupplier.tokenLabel}
+                              </Box>
+                              {order.orderInfoFromSupplier.supplierIdentifier ? ` (${order.orderInfoFromSupplier.supplierIdentifier})` : ""}
+                            </Typography>
+                          )}
+                          {(order.orderInfoFromSupplier.productImage || order.orderInfoFromSupplier.subOrders?.[0]?.image) && (
+                            <Stack direction="row" spacing={1} alignItems="center" sx={{ my: 1 }}>
+                              <Box
+                                component="img"
+                                src={order.orderInfoFromSupplier.productImage || order.orderInfoFromSupplier.subOrders[0].image}
+                                alt="Meesho product"
+                                referrerPolicy="no-referrer"
+                                sx={{ width: 56, height: 56, objectFit: "cover", borderRadius: 1, border: "1px solid", borderColor: "divider" }}
+                              />
+                              <Typography variant="caption" color="text.secondary" sx={{ minWidth: 0 }}>
+                                {order.orderInfoFromSupplier.subOrders?.[0]?.name}
+                                {order.orderInfoFromSupplier.subOrders?.[0]?.variation ? ` · ${order.orderInfoFromSupplier.subOrders[0].variation}` : ""}
+                              </Typography>
+                            </Stack>
+                          )}
+                          {order.orderInfoFromSupplier.awb && (
+                            <Typography variant="body2" color="text.secondary">
+                              AWB: <Box component="b" sx={{ color: "text.primary", fontFamily: "monospace" }}>{order.orderInfoFromSupplier.awb}</Box>
+                            </Typography>
+                          )}
+                          {order.orderInfoFromSupplier.packetId && (
+                            <Typography variant="body2" color="text.secondary">
+                              Packet ID: <Box component="b" sx={{ color: "text.primary", fontFamily: "monospace" }}>{order.orderInfoFromSupplier.packetId}</Box>
+                            </Typography>
+                          )}
+                          {order.orderInfoFromSupplier.labelDownloaded != null && (
+                            <Typography variant="body2" color="text.secondary">
+                              Label: {order.orderInfoFromSupplier.labelDownloaded ? "downloaded" : "not downloaded"}
+                            </Typography>
+                          )}
+                          {order.orderInfoFromSupplier.subOrders?.[0]?.dispatchBy && (
+                            <Typography variant="body2" color="text.secondary">
+                              Dispatch by: {order.orderInfoFromSupplier.subOrders[0].dispatchBy}
+                            </Typography>
+                          )}
+                          <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
+                            Updated {fmt(order.orderInfoFromSupplier.fetchedAt)}
+                          </Typography>
+                        </>
+                      ) : (
+                        <Typography variant="caption" color="text.secondary">
+                          Not found in the supplier panel yet. Use Refresh on the Marketplace orders page.
+                        </Typography>
+                      )}
+                    </Box>
+                  )}
                   {isManual && order.total > 0 && (
                     <Typography variant="body2" color="text.secondary">
                       Amount: <Box component="b" sx={{ color: "text.primary" }}>{RS}{order.total}</Box>

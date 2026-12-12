@@ -29,6 +29,7 @@ import CampaignOutlinedIcon from "@mui/icons-material/CampaignOutlined";
 import SupportAgentOutlinedIcon from "@mui/icons-material/SupportAgentOutlined";
 import PhotoLibraryOutlinedIcon from "@mui/icons-material/PhotoLibraryOutlined";
 import StorefrontOutlinedIcon from "@mui/icons-material/StorefrontOutlined";
+import VpnKeyOutlinedIcon from "@mui/icons-material/VpnKeyOutlined";
 import { setToken } from "../api.js";
 import Logo, { LogoMark } from "./Logo.jsx";
 
@@ -42,6 +43,7 @@ const LINKS = [
   { to: "/referrals", label: "Referrals", icon: <CardGiftcardOutlinedIcon /> },
   { to: "/coupons", label: "Coupons", icon: <LocalOfferOutlinedIcon /> },
   { to: "/agents", label: "Agents", icon: <SupportAgentOutlinedIcon /> },
+  { to: "/meesho-tokens", label: "Meesho tokens", icon: <VpnKeyOutlinedIcon /> },
   { to: "/campaigns", label: "Campaigns", icon: <CampaignOutlinedIcon /> },
   { to: "/media", label: "Email images", icon: <PhotoLibraryOutlinedIcon /> },
   { to: "/blogs", label: "Blog", icon: <ArticleOutlinedIcon /> },
@@ -52,6 +54,7 @@ function pageTitle(pathname) {
   const seg = pathname.split("/")[1] || "";
   if (seg === "media") return "Email images";
   if (seg === "manual-orders") return "Marketplace orders";
+  if (seg === "meesho-tokens") return "Meesho tokens";
   return seg.charAt(0).toUpperCase() + seg.slice(1);
 }
 

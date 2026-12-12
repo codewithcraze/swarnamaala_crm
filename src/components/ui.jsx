@@ -165,6 +165,20 @@ export function sourceColor(id) {
   return SOURCE_COLOR[id || "website"] ?? SOURCE_COLOR.other;
 }
 
+// Where a Meesho order is in the supplier panel (synced from Meesho).
+export const MEESHO_PHASES = [
+  { id: "hold", label: "Hold", color: "default" },
+  { id: "pending", label: "Pending", color: "warning" },
+  { id: "ready-to-ship", label: "Ready to ship", color: "info" },
+  { id: "shipped", label: "Shipped", color: "success" },
+];
+
+export function MeeshoPhaseChip({ phase }) {
+  const p = MEESHO_PHASES.find((x) => x.id === phase);
+  if (!p) return <Chip size="small" variant="outlined" label="Not synced" sx={{ color: "text.secondary" }} />;
+  return <Chip size="small" color={p.color} variant={p.id === "hold" ? "outlined" : "filled"} label={p.label} />;
+}
+
 // Chip naming the order source. The main site is outlined; marketplaces are
 // filled in their platform colour.
 export function SourceChip({ source, size = "small" }) {

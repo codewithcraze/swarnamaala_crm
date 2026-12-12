@@ -13,6 +13,7 @@ import Campaigns from "./pages/Campaigns.jsx";
 import CampaignEditor from "./pages/CampaignEditor.jsx";
 import Media from "./pages/Media.jsx";
 import Agents from "./pages/Agents.jsx";
+import MeeshoTokens from "./pages/MeeshoTokens.jsx";
 import Referrals from "./pages/Referrals.jsx";
 import Coupons from "./pages/Coupons.jsx";
 import Blogs from "./pages/Blogs.jsx";
@@ -57,6 +58,7 @@ export default function App() {
         <Route path="/referrals" element={<Referrals />} />
         <Route path="/coupons" element={<Coupons />} />
         <Route path="/agents" element={<Agents />} />
+        <Route path="/meesho-tokens" element={<MeeshoTokens />} />
         <Route path="/campaigns" element={<Campaigns />} />
         <Route path="/campaigns/:id" element={<CampaignEditor />} />
         <Route path="/media" element={<Media />} />
