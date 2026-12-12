@@ -40,6 +40,7 @@ import DeleteOutlineIcon from "@mui/icons-material/DeleteOutlined";
 import PrintOutlinedIcon from "@mui/icons-material/PrintOutlined";
 import PictureAsPdfOutlinedIcon from "@mui/icons-material/PictureAsPdfOutlined";
 import CloseIcon from "@mui/icons-material/Close";
+import ErrorOutlineIcon from "@mui/icons-material/ErrorOutlineOutlined";
 import { api } from "../api.js";
 import {
   PageHeader,
@@ -217,7 +218,14 @@ export default function ManualOrders() {
       }
       setSyncProblems((d.tokens || []).filter((t) => !t.ok).map((t) => `${t.label}: ${t.error}`));
       if (!d.skipped && (d.tokens || []).some((t) => t.ok)) {
-        if (force) setToast(`Synced with Meesho: ${d.matched} order${d.matched === 1 ? "" : "s"} updated${d.unmatched ? `, ${d.unmatched} not in the CRM` : ""}.`);
+        if (force) {
+          setToast(
+            `Synced with Meesho: ${d.matched ?? 0} updated` +
+              (d.created ? `, ${d.created} new order${d.created === 1 ? "" : "s"} added` : "") +
+              (d.failed ? `, ${d.failed} skipped (retry next sync)` : "") +
+              "."
+          );
+        }
       }
       return d;
     } catch (e) {
@@ -366,6 +374,7 @@ export default function ManualOrders() {
         <TextField select size="small" label="Added by" value={entry} onChange={filterChange(setEntry)} sx={{ minWidth: 170 }}>
           <MenuItem value="">Everyone</MenuItem>
           <MenuItem value="photo-link">Customer (send-photos)</MenuItem>
+          <MenuItem value="meesho-sync">Meesho sync</MenuItem>
           <MenuItem value="manual">Admin (manual)</MenuItem>
         </TextField>
         <TextField select size="small" label="Agent" value={agent} onChange={filterChange(setAgent)} sx={{ minWidth: 150 }}>
@@ -455,7 +464,11 @@ export default function ManualOrders() {
                     key={o._id}
                     hover
                     selected={selected.has(String(o._id))}
-                    sx={{ "& > td:nth-of-type(2)": { boxShadow: "inset 4px 0 0 " + sourceColor(o.source) } }}
+                    sx={{
+                      "& > td:nth-of-type(2)": { boxShadow: "inset 4px 0 0 " + sourceColor(o.source) },
+                      // Red tint: the customer hasn't sent any photos yet.
+                      ...(!o.images?.length && { bgcolor: "rgba(185, 28, 28, 0.045)" }),
+                    }}
                   >
                     <TableCell padding="checkbox">
                       <Checkbox size="small"
@@ -472,20 +485,34 @@ export default function ManualOrders() {
                       )}
                     </TableCell>
                     <TableCell>
-                      <Badge
-                        overlap="rectangular"
-                        variant="dot"
-                        invisible={!o.orderInfoFromSupplier}
-                        color={phaseBadgeColor(o.orderInfoFromSupplier?.phase)}
-                        title={o.orderInfoFromSupplier ? "Meesho: " + o.orderInfoFromSupplier.phase : undefined}
-                      >
-                        <Avatar variant="rounded" src={fileSrc(o.images?.[0]) || undefined}
-                          sx={{ width: 40, height: 40, fontSize: 13, bgcolor: "action.hover", color: "text.secondary" }}>
-                          {o.images?.length || 0}
-                        </Avatar>
-                      </Badge>
-                      {o.images?.length > 1 && (
-                        <Typography variant="caption" color="text.secondary" display="block">+{o.images.length - 1}</Typography>
+                      {o.images?.length ? (
+                        <>
+                          <Badge
+                            overlap="rectangular"
+                            variant="dot"
+                            invisible={!o.orderInfoFromSupplier}
+                            color={phaseBadgeColor(o.orderInfoFromSupplier?.phase)}
+                            title={o.orderInfoFromSupplier ? "Meesho: " + o.orderInfoFromSupplier.phase : undefined}
+                          >
+                            <Avatar variant="rounded" src={fileSrc(o.images[0]) || undefined}
+                              sx={{ width: 40, height: 40, fontSize: 13, bgcolor: "action.hover", color: "text.secondary" }}>
+                              {o.images.length}
+                            </Avatar>
+                          </Badge>
+                          {o.images.length > 1 && (
+                            <Typography variant="caption" color="text.secondary" display="block">+{o.images.length - 1}</Typography>
+                          )}
+                        </>
+                      ) : (
+                        <Tooltip title="The customer hasn't sent photos on the send-photos page yet. Nothing to print.">
+                          <Chip
+                            size="small"
+                            color="error"
+                            icon={<ErrorOutlineIcon />}
+                            label="No photos yet"
+                            sx={{ fontWeight: 700 }}
+                          />
+                        </Tooltip>
                       )}
                     </TableCell>
                     <TableCell><MeeshoInfo order={o} /></TableCell>
@@ -496,9 +523,18 @@ export default function ManualOrders() {
                       <Typography variant="caption" color="text.secondary" display="block">
                         {o.customerPhone || o.user?.phone || o.shippingAddress?.phone}
                       </Typography>
-                      <Typography variant="caption" color="text.secondary">
-                        {o.entry === "manual" ? "Added manually" : "Sent via send-photos"}
+                      <Typography variant="caption" color="text.secondary" display="block">
+                        {o.entry === "manual"
+                          ? "Added manually"
+                          : o.entry === "meesho-sync"
+                            ? "From Meesho sync"
+                            : "Sent via send-photos"}
                       </Typography>
+                      {!o.images?.length && (
+                        <Typography variant="caption" sx={{ color: "error.main", fontWeight: 700 }}>
+                          Customer has not uploaded photos yet
+                        </Typography>
+                      )}
                     </TableCell>
                     <TableCell>
                       <AgentSelect agents={agents} value={o.agent?._id || o.agent || ""}

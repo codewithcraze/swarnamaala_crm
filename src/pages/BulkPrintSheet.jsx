@@ -439,7 +439,11 @@ export default function BulkPrintSheet() {
               <Typography variant="caption" noWrap sx={{ flex: 1, minWidth: 0 }}>
                 {o.externalOrderId || ("#" + String(o._id).slice(-8))} · {o.user?.name || o.customerName || "—"}
               </Typography>
-              <Typography variant="caption" color="text.secondary">{(o.images || []).length} 📷</Typography>
+              {(o.images || []).length ? (
+                <Typography variant="caption" color="text.secondary">{o.images.length} 📷</Typography>
+              ) : (
+                <Typography variant="caption" sx={{ color: "error.main", fontWeight: 700 }}>No photos</Typography>
+              )}
             </Box>
           ))}
         </Stack>

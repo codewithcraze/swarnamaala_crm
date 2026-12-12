@@ -241,7 +241,7 @@ export default function OrderDetail() {
     setDeleting(true);
     try {
       await api(`/api/orders/${id}`, { method: "DELETE" });
-      const separate = ["manual", "photo-link"].includes(order?.entry);
+      const separate = ["manual", "photo-link", "meesho-sync"].includes(order?.entry);
       navigate(separate ? "/manual-orders" : "/orders", { replace: true });
     } catch (e) {
       alert(e.message);
@@ -283,7 +283,7 @@ export default function OrderDetail() {
   const customer = order.user;
   const isManual = order.entry === "manual";
   // Manual and send-photos orders are listed in the separate section.
-  const inSeparateList = isManual || order.entry === "photo-link";
+  const inSeparateList = isManual || order.entry === "photo-link" || order.entry === "meesho-sync";
   const backTo = inSeparateList ? "/manual-orders" : "/orders";
 
   return (
@@ -322,6 +322,15 @@ export default function OrderDetail() {
         }
       />
 
+      {images.length === 0 && (
+        <Alert severity="error" variant="filled" sx={{ mb: 2, fontWeight: 600 }}>
+          Photos not uploaded: the customer hasn&apos;t sent photos for this order yet.
+          {isMarketplaceOrder(order) && order.externalOrderId
+            ? ` Ask them to send them on swarnamaala.com/send-photos with order ID ${order.externalOrderId}.`
+            : ""}
+        </Alert>
+      )}
+
       <Grid container spacing={2} alignItems="flex-start">
         {/* LEFT: customer + shipping + payment */}
         <Grid size={{ xs: 12, md: 4 }}>
@@ -351,7 +360,9 @@ export default function OrderDetail() {
                     <Typography variant="caption" color="text.secondary" display="block">
                       {isManual
                         ? "No login yet. Added manually in the CRM."
-                        : "No login yet. Only the name was collected on the photo page."}
+                        : order.entry === "meesho-sync" && !order.customerName
+                          ? "Created by the Meesho sync. The name appears once the customer sends photos."
+                          : "No login yet. Only the name was collected on the photo page."}
                     </Typography>
                     <Button
                       size="small"
@@ -478,7 +489,11 @@ export default function OrderDetail() {
                   <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>
                     {isManual
                       ? `Added manually${order.createdBy ? ` by ${order.createdBy}` : ""}.`
-                      : `Paid and shipped through ${sourceLabel(order.source)}. Photos sent via the public upload link.`}
+                      : order.entry === "meesho-sync"
+                        ? images.length
+                          ? `Created by the Meesho sync. The customer sent ${images.length} photo${images.length === 1 ? "" : "s"}${order.photosSubmittedAt ? ` (last on ${fmt(order.photosSubmittedAt)})` : ""}.`
+                          : "Created by the Meesho sync. Waiting for the customer to send photos on the send-photos page."
+                        : `Paid and shipped through ${sourceLabel(order.source)}. Photos sent via the public upload link.`}
                   </Typography>
                 </CardContent>
               </Card>
@@ -705,9 +720,9 @@ export default function OrderDetail() {
                   )}
                 </Stack>
                 {images.length === 0 ? (
-                  <Typography variant="body2" color="text.secondary">
-                    No photos on this order.
-                  </Typography>
+                  <Alert severity="error" variant="outlined" sx={{ fontWeight: 600 }}>
+                    The customer has not uploaded photos yet. Nothing to print.
+                  </Alert>
                 ) : (
                   <ImageList cols={3} gap={8} sx={{ m: 0 }}>
                     {images.map((img, i) => {

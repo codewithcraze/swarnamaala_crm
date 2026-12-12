@@ -237,7 +237,9 @@ export default function MeeshoTokens() {
       setToast(
         d.tokens.length === 0
           ? "No active tokens to sync."
-          : `Synced ${ok} of ${d.tokens.length} token${d.tokens.length === 1 ? "" : "s"}: ${d.matched} order${d.matched === 1 ? "" : "s"} updated.`
+          : `Synced ${ok} of ${d.tokens.length} token${d.tokens.length === 1 ? "" : "s"}: ${d.matched ?? 0} updated` +
+            (d.created ? `, ${d.created} new order${d.created === 1 ? "" : "s"} added` : "") +
+            "."
       );
       load();
     } catch (e) {
