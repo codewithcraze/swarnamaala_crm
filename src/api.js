@@ -44,6 +44,25 @@ export async function apiUpload(path, file) {
   return data;
 }
 
+// Upload several files in one request (multipart field `field`); returns JSON.
+export async function apiUploadMany(path, files, field = "files") {
+  const fd = new FormData();
+  for (const f of files) fd.append(field, f);
+  const token = getToken();
+  const res = await fetch(`${API_URL}${path}`, {
+    method: "POST",
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body: fd,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401) {
+    setToken(null);
+    window.location.href = "/login";
+  }
+  if (!res.ok) throw new Error(data.error || (res.status === 413 ? "Files are too large." : "Upload failed"));
+  return data;
+}
+
 // Fetch a path as a Blob (with auth) and trigger a browser download.
 export async function downloadBlob(path, filename) {
   const token = getToken();

@@ -31,7 +31,11 @@ import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
 import LockResetOutlinedIcon from "@mui/icons-material/LockResetOutlined";
 import VpnKeyOutlinedIcon from "@mui/icons-material/VpnKeyOutlined";
 import PictureAsPdfOutlinedIcon from "@mui/icons-material/PictureAsPdfOutlined";
+import ArchiveOutlinedIcon from "@mui/icons-material/ArchiveOutlined";
+import UnarchiveOutlinedIcon from "@mui/icons-material/UnarchiveOutlined";
 import { api, apiUpload, downloadBlob } from "../api.js";
+import OrderPhotos from "../components/OrderPhotos.jsx";
+import { setArchived } from "../components/archive.jsx";
 import {
   PageHeader,
   StatusChip,
@@ -179,7 +183,22 @@ export default function OrderDetail() {
   const [deleteUserOpen, setDeleteUserOpen] = useState(false);
   const [credsOpen, setCredsOpen] = useState(false);
   const [toast, setToast] = useState("");
+  const [archiving, setArchiving] = useState(false);
   const { agents } = useAgents();
+
+  async function toggleArchive() {
+    const archive = !order.archived;
+    setArchiving(true);
+    try {
+      await setArchived([id], archive);
+      setOrder((o) => ({ ...o, archived: archive, archivedAt: archive ? new Date().toISOString() : undefined }));
+      setToast(archive ? "Order archived. It no longer shows in the order lists." : "Order restored.");
+    } catch (e) {
+      setToast(e.message);
+    } finally {
+      setArchiving(false);
+    }
+  }
 
   function load() {
     setLoading(true);
@@ -311,6 +330,19 @@ export default function OrderDetail() {
             </Button>
             <Button
               size="small"
+              variant="outlined"
+              color="inherit"
+              disabled={archiving}
+              startIcon={
+                archiving ? <CircularProgress size={14} color="inherit" /> : order.archived ? <UnarchiveOutlinedIcon /> : <ArchiveOutlinedIcon />
+              }
+              onClick={toggleArchive}
+              sx={{ borderColor: "divider" }}
+            >
+              {order.archived ? "Restore" : "Archive"}
+            </Button>
+            <Button
+              size="small"
               color="error"
               variant="outlined"
               startIcon={<DeleteOutlineIcon />}
@@ -321,6 +353,22 @@ export default function OrderDetail() {
           </Stack>
         }
       />
+
+      {order.archived && (
+        <Alert
+          severity="info"
+          icon={<ArchiveOutlinedIcon />}
+          sx={{ mb: 2 }}
+          action={
+            <Button color="inherit" size="small" onClick={toggleArchive} disabled={archiving}>
+              Restore
+            </Button>
+          }
+        >
+          This order is archived{order.archivedAt ? ` (since ${fmt(order.archivedAt)})` : ""}. It&apos;s hidden from the order lists
+          {order.source === "meesho" ? " and the Meesho sync leaves it alone" : ""}.
+        </Alert>
+      )}
 
       {images.length === 0 && (
         <Alert severity="error" variant="filled" sx={{ mb: 2, fontWeight: 600 }}>
@@ -449,6 +497,11 @@ export default function OrderDetail() {
                                 {order.orderInfoFromSupplier.subOrders?.[0]?.variation ? ` · ${order.orderInfoFromSupplier.subOrders[0].variation}` : ""}
                               </Typography>
                             </Stack>
+                          )}
+                          {order.orderInfoFromSupplier.courier && (
+                            <Typography variant="body2" color="text.secondary">
+                              Courier: <Box component="b" sx={{ color: "text.primary" }}>{order.orderInfoFromSupplier.courier}</Box>
+                            </Typography>
                           )}
                           {order.orderInfoFromSupplier.awb && (
                             <Typography variant="body2" color="text.secondary">
@@ -682,76 +735,16 @@ export default function OrderDetail() {
               </Card>
             )}
 
-            <Card>
-              <CardContent>
-                <Stack
-                  direction="row"
-                  alignItems="center"
-                  justifyContent="space-between"
-                  flexWrap="wrap"
-                  useFlexGap
-                  spacing={1}
-                  sx={{ mb: 1.5 }}
-                >
-                  <SectionTitle>Photos ({images.length})</SectionTitle>
-                  {images.length > 0 && (
-                    <Stack direction="row" spacing={1}>
-                      <Button
-                        size="small"
-                        variant="outlined"
-                        component={RouterLink}
-                        to={`/orders/${id}/print`}
-                        startIcon={<PrintOutlinedIcon />}
-                      >
-                        Print A4
-                      </Button>
-                      <Button
-                        size="small"
-                        variant="contained"
-                        onClick={downloadAll}
-                        disabled={downloading}
-                        startIcon={
-                          downloading ? <CircularProgress size={14} color="inherit" /> : <DownloadOutlinedIcon />
-                        }
-                      >
-                        {downloading ? "Preparing…" : "ZIP"}
-                      </Button>
-                    </Stack>
-                  )}
-                </Stack>
-                {images.length === 0 ? (
-                  <Alert severity="error" variant="outlined" sx={{ fontWeight: 600 }}>
-                    The customer has not uploaded photos yet. Nothing to print.
-                  </Alert>
-                ) : (
-                  <ImageList cols={3} gap={8} sx={{ m: 0 }}>
-                    {images.map((img, i) => {
-                      const src = imageSrc(img);
-                      return (
-                        <ImageListItem key={i}>
-                          <a href={src} target="_blank" rel="noreferrer" title={`Open photo ${i + 1}`}>
-                            <Box
-                              component="img"
-                              src={src}
-                              alt={`Photo ${i + 1}`}
-                              loading="lazy"
-                              sx={{
-                                width: "100%",
-                                aspectRatio: "1",
-                                objectFit: "cover",
-                                borderRadius: 1.5,
-                                border: "1px solid",
-                                borderColor: "divider",
-                              }}
-                            />
-                          </a>
-                        </ImageListItem>
-                      );
-                    })}
-                  </ImageList>
-                )}
-              </CardContent>
-            </Card>
+            <OrderPhotos
+              orderId={id}
+              images={images}
+              imageSrc={imageSrc}
+              onImages={(imgs) => setOrder((o) => ({ ...o, images: imgs }))}
+              onToast={setToast}
+              downloading={downloading}
+              onDownloadAll={downloadAll}
+              emptyHint="The customer has not uploaded photos yet."
+            />
           </Stack>
         </Grid>
       </Grid>

@@ -41,6 +41,7 @@ import PrintOutlinedIcon from "@mui/icons-material/PrintOutlined";
 import PictureAsPdfOutlinedIcon from "@mui/icons-material/PictureAsPdfOutlined";
 import CloseIcon from "@mui/icons-material/Close";
 import ErrorOutlineIcon from "@mui/icons-material/ErrorOutlineOutlined";
+import LocalShippingOutlinedIcon from "@mui/icons-material/LocalShippingOutlined";
 import { api } from "../api.js";
 import {
   PageHeader,
@@ -57,6 +58,9 @@ import {
 } from "../components/ui.jsx";
 import { useAgents, AgentSelect, assignAgent } from "../components/agents.jsx";
 import ManualOrderDialog from "../components/ManualOrderDialog.jsx";
+import { ArchiveViewToggle, setArchived } from "../components/archive.jsx";
+import ArchiveOutlinedIcon from "@mui/icons-material/ArchiveOutlined";
+import UnarchiveOutlinedIcon from "@mui/icons-material/UnarchiveOutlined";
 
 const STATUSES = ["pending", "processing", "shipped", "delivered", "cancelled"];
 const PAYMENTS = ["unpaid", "paid", "failed", "refunded"];
@@ -120,6 +124,16 @@ function MeeshoInfo({ order }) {
         </Typography>
       )}
       <MeeshoPhaseChip phase={info.phase} />
+      {info.courier && (
+        <Chip
+          size="small"
+          variant="outlined"
+          icon={<LocalShippingOutlinedIcon />}
+          label={info.courier}
+          title="Courier"
+          sx={{ height: 20, fontSize: 11, fontWeight: 700, "& .MuiChip-icon": { fontSize: 14 } }}
+        />
+      )}
       {info.awb && (
         <Typography variant="caption" sx={{ fontFamily: "monospace", fontWeight: 600 }} title="AWB">
           {info.awb}
@@ -159,6 +173,7 @@ export default function ManualOrders() {
   const [agent, setAgent] = useState("");
   const [entry, setEntry] = useState("");
   const [phase, setPhase] = useState("");
+  const [packet, setPacket] = useState("");
   const [supplier, setSupplier] = useState("");
   const [suppliers, setSuppliers] = useState([]);
   const [syncing, setSyncing] = useState(false);
@@ -173,14 +188,20 @@ export default function ManualOrders() {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [toast, setToast] = useState("");
+  // "active" = normal list, "archived" = archived orders only.
+  const [view, setView] = useState("active");
+  const [archivedCount, setArchivedCount] = useState(0);
+  const [archiving, setArchiving] = useState(false);
 
   // silent = refresh the rows without flashing the loading skeleton.
   const load = useCallback((silent = false) => {
     if (silent !== true) setLoading(true);
     const p = new URLSearchParams({ page: String(page + 1), limit: String(rowsPerPage) });
+    if (view === "archived") p.set("archived", "only");
     if (source) p.set("source", source);
     if (status) p.set("status", status);
     if (phase) p.set("phase", phase);
+    if (packet) p.set("packet", packet);
     if (supplier) p.set("supplier", supplier);
     if (agent) p.set("agent", agent);
     if (entry) p.set("entry", entry);
@@ -191,13 +212,34 @@ export default function ManualOrders() {
         setTotal(d.total);
         setCounts(d.sourceCounts || {});
         setSuppliers(d.suppliers || []);
+        setArchivedCount(d.archivedCount || 0);
         setError("");
       })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
-  }, [page, rowsPerPage, source, status, phase, supplier, agent, entry, searchDebounced]);
+  }, [page, rowsPerPage, source, status, phase, packet, supplier, agent, entry, searchDebounced, view]);
 
-  useEffect(() => { setSelected(new Set()); }, [page, rowsPerPage, source, status, phase, supplier, agent, entry, searchDebounced]);
+  useEffect(() => { setSelected(new Set()); }, [page, rowsPerPage, source, status, phase, packet, supplier, agent, entry, searchDebounced, view]);
+
+  // Archive (or, in the Archived view, restore) the selected orders.
+  async function archiveSelected() {
+    const ids = [...selected];
+    if (!ids.length) return;
+    const archive = view !== "archived";
+    setArchiving(true);
+    try {
+      const d = await setArchived(ids, archive);
+      setToast(
+        `${d.updated} order${d.updated === 1 ? "" : "s"} ${archive ? "archived. The Meesho sync will leave them alone." : "restored."}`
+      );
+      setSelected(new Set());
+      load();
+    } catch (e) {
+      setToast(e.message);
+    } finally {
+      setArchiving(false);
+    }
+  }
 
   // Always points at the latest load(), so the one-time sync below reloads
   // with the filters the user has by then.
@@ -327,11 +369,25 @@ export default function ManualOrders() {
     <Box>
       <PageHeader
         title="Marketplace orders"
-        subtitle="Meesho, Flipkart, Amazon and Self orders: sent by customers through the send-photos page or added here by hand."
+        subtitle={
+          view === "archived"
+            ? "Archived orders. The Meesho sync leaves them alone. Select orders and click Restore to bring them back."
+            : "Meesho, Flipkart, Amazon and Self orders: sent by customers through the send-photos page or added here by hand."
+        }
         action={
-          <Button variant="contained" startIcon={<AddIcon />} onClick={() => setAddOpen(true)}>
-            Add order
-          </Button>
+          <Stack direction="row" spacing={1.5} sx={{ alignItems: "center" }}>
+            <ArchiveViewToggle
+              value={view}
+              archivedCount={archivedCount}
+              onChange={(v) => {
+                setView(v);
+                setPage(0);
+              }}
+            />
+            <Button variant="contained" startIcon={<AddIcon />} onClick={() => setAddOpen(true)}>
+              Add order
+            </Button>
+          </Stack>
         }
       />
 
@@ -364,6 +420,11 @@ export default function ManualOrders() {
           <MenuItem value="">All phases</MenuItem>
           {MEESHO_PHASES.map((p) => <MenuItem key={p.id} value={p.id}>{p.label}</MenuItem>)}
           <MenuItem value="none">Not synced</MenuItem>
+        </TextField>
+        <TextField select size="small" label="Packet ID" value={packet} onChange={filterChange(setPacket)} sx={{ minWidth: 150 }}>
+          <MenuItem value="">Any</MenuItem>
+          <MenuItem value="yes">Has packet ID</MenuItem>
+          <MenuItem value="no">No packet ID</MenuItem>
         </TextField>
         {suppliers.length > 0 && (
           <TextField select size="small" label="Supplier" value={supplier} onChange={filterChange(setSupplier)} sx={{ minWidth: 170 }}>
@@ -417,6 +478,18 @@ export default function ManualOrders() {
             sx={{ bgcolor: "white", color: "secondary.main", "&:hover": { bgcolor: "grey.100" } }}>
             Print {selected.size} order{selected.size === 1 ? "" : "s"}
           </Button>
+          <Button
+            size="small"
+            variant="outlined"
+            disabled={archiving}
+            startIcon={
+              archiving ? <CircularProgress size={14} color="inherit" /> : view === "archived" ? <UnarchiveOutlinedIcon /> : <ArchiveOutlinedIcon />
+            }
+            onClick={archiveSelected}
+            sx={{ color: "white", borderColor: "rgba(255,255,255,.6)", "&:hover": { borderColor: "white", bgcolor: "rgba(255,255,255,.1)" } }}
+          >
+            {view === "archived" ? "Restore" : "Archive"}
+          </Button>
           <Tooltip title="Clear selection">
             <IconButton size="small" onClick={() => setSelected(new Set())} sx={{ color: "white" }}>
               <CloseIcon fontSize="small" />
@@ -455,7 +528,7 @@ export default function ManualOrders() {
               ) : orders.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={13} align="center" sx={{ py: 6, color: "text.secondary" }}>
-                    No orders here yet. Use &ldquo;Add order&rdquo; to create one.
+                    {view === "archived" ? "No archived orders." : <>No orders here yet. Use &ldquo;Add order&rdquo; to create one.</>}
                   </TableCell>
                 </TableRow>
               ) : (

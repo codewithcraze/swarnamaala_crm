@@ -30,6 +30,10 @@ import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutlined";
 import PrintOutlinedIcon from "@mui/icons-material/PrintOutlined";
 import CloseIcon from "@mui/icons-material/Close";
+import ArchiveOutlinedIcon from "@mui/icons-material/ArchiveOutlined";
+import UnarchiveOutlinedIcon from "@mui/icons-material/UnarchiveOutlined";
+import { Snackbar } from "@mui/material";
+import { ArchiveViewToggle, setArchived } from "../components/archive.jsx";
 import {
   Dialog,
   DialogTitle,
@@ -94,12 +98,18 @@ export default function Orders() {
   const [busyId, setBusyId] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null); // order pending deletion
   const [deleting, setDeleting] = useState(false);
+  // "active" = normal list, "archived" = archived orders only.
+  const [view, setView] = useState("active");
+  const [archivedCount, setArchivedCount] = useState(0);
+  const [archiving, setArchiving] = useState(false);
+  const [toast, setToast] = useState("");
 
   const load = useCallback(() => {
     setLoading(true);
     const params = new URLSearchParams();
     params.set("page", String(page + 1));
     params.set("limit", String(rowsPerPage));
+    if (view === "archived") params.set("archived", "only");
     if (filter) params.set("status", filter);
     if (paymentFilter) params.set("paymentStatus", paymentFilter);
     if (sourceFilter) params.set("source", sourceFilter);
@@ -109,10 +119,11 @@ export default function Orders() {
       .then((d) => {
         setOrders(d.orders);
         setTotal(d.total ?? d.orders.length);
+        setArchivedCount(d.archivedCount || 0);
       })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
-  }, [page, rowsPerPage, filter, paymentFilter, sourceFilter, agentFilter, extDebounced]);
+  }, [page, rowsPerPage, filter, paymentFilter, sourceFilter, agentFilter, extDebounced, view]);
 
   // Debounce the platform order-id search.
   useEffect(() => {
@@ -129,7 +140,25 @@ export default function Orders() {
 
   // Clear selection whenever the page / filters change so stale ids don't
   // carry over to a different set of visible orders.
-  useEffect(() => { setSelected(new Set()); }, [page, rowsPerPage, filter, paymentFilter, sourceFilter, agentFilter, extDebounced]);
+  useEffect(() => { setSelected(new Set()); }, [page, rowsPerPage, filter, paymentFilter, sourceFilter, agentFilter, extDebounced, view]);
+
+  // Archive (or, in the Archived view, restore) the selected orders.
+  async function archiveSelected() {
+    const ids = [...selected];
+    if (!ids.length) return;
+    const archive = view !== "archived";
+    setArchiving(true);
+    try {
+      const d = await setArchived(ids, archive);
+      setToast(`${d.updated} order${d.updated === 1 ? "" : "s"} ${archive ? "archived" : "restored"}.`);
+      setSelected(new Set());
+      load();
+    } catch (e) {
+      setToast(e.message);
+    } finally {
+      setArchiving(false);
+    }
+  }
 
   async function updateStatus(id, status) {
     setBusyId(id);
@@ -233,7 +262,21 @@ export default function Orders() {
     <Box>
       <PageHeader
         title="Orders"
-        subtitle="Manage orders. Marking an order delivered credits the referrer's wallet."
+        subtitle={
+          view === "archived"
+            ? "Archived orders. Select orders and click Restore to move them back to the list."
+            : "Manage orders. Marking an order delivered credits the referrer's wallet."
+        }
+        action={
+          <ArchiveViewToggle
+            value={view}
+            archivedCount={archivedCount}
+            onChange={(v) => {
+              setView(v);
+              setPage(0);
+            }}
+          />
+        }
       />
 
       <Stack
@@ -358,6 +401,18 @@ export default function Orders() {
           >
             Print {selected.size} order{selected.size === 1 ? "" : "s"}
           </Button>
+          <Button
+            size="small"
+            variant="outlined"
+            disabled={archiving}
+            startIcon={
+              archiving ? <CircularProgress size={14} color="inherit" /> : view === "archived" ? <UnarchiveOutlinedIcon /> : <ArchiveOutlinedIcon />
+            }
+            onClick={archiveSelected}
+            sx={{ color: "white", borderColor: "rgba(255,255,255,.6)", "&:hover": { borderColor: "white", bgcolor: "rgba(255,255,255,.1)" } }}
+          >
+            {view === "archived" ? "Restore" : "Archive"}
+          </Button>
           <Tooltip title="Clear selection">
             <IconButton size="small" onClick={() => setSelected(new Set())} sx={{ color: "white" }}>
               <CloseIcon fontSize="small" />
@@ -399,7 +454,7 @@ export default function Orders() {
               ) : orders.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={12} align="center" sx={{ py: 6, color: "text.secondary" }}>
-                    No orders found.
+                    {view === "archived" ? "No archived orders." : "No orders found."}
                   </TableCell>
                 </TableRow>
               ) : (
@@ -652,6 +707,14 @@ export default function Orders() {
           </Button>
         </DialogActions>
       </Dialog>
+
+      <Snackbar
+        open={!!toast}
+        autoHideDuration={3500}
+        onClose={() => setToast("")}
+        message={toast}
+        anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
+      />
     </Box>
   );
 }

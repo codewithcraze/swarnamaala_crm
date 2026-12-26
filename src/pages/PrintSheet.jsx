@@ -1,47 +1,30 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, Link as RouterLink } from "react-router-dom";
-import {
-  Alert,
-  Box,
-  Button,
-  ButtonGroup,
-  Card,
-  CardContent,
-  Divider,
-  FormControlLabel,
-  IconButton,
-  InputAdornment,
-  Link,
-  MenuItem,
-  Skeleton,
-  Slider,
-  Stack,
-  Switch,
-  TextField,
-  ToggleButton,
-  ToggleButtonGroup,
-  Tooltip,
-  Typography,
-} from "@mui/material";
+import { Alert, Box, Button, Link, Skeleton, Typography } from "@mui/material";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import PrintOutlinedIcon from "@mui/icons-material/PrintOutlined";
-import RotateRightIcon from "@mui/icons-material/RotateRight";
-import ZoomInIcon from "@mui/icons-material/ZoomIn";
-import ZoomOutIcon from "@mui/icons-material/ZoomOut";
-import RestartAltIcon from "@mui/icons-material/RestartAlt";
-import FitScreenOutlinedIcon from "@mui/icons-material/FitScreenOutlined";
-import CropFreeIcon from "@mui/icons-material/CropFree";
 import { api } from "../api.js";
+import {
+  CaptionOverlay,
+  CaptionEditor,
+  CAPTION_CSS,
+  PhotoNav,
+  useCaptions,
+  printWithFonts,
+} from "../components/PhotoCaption.jsx";
+import { FilterPanel, filterCss, useFilters, DEFAULT_FILTER } from "../components/PhotoFilters.jsx";
+import { PrintSidebar, LayoutPanel, PhotoPanel, previewOffset } from "../components/PrintPanels.jsx";
 
 // All layout maths is in millimetres; CSS renders `mm` units at true size when
-// printed at 100% scale, so a 65×90 mm frame comes out as 65×90 mm on paper.
+// printed at 100% scale, so a 65x90 mm frame comes out as 65x90 mm on paper.
+// (MUI 9: layout goes in `sx`, input extras in `slotProps`.)
 const A4 = { w: 210, h: 297 };
 const DEFAULT_FRAME = { w: 65, h: 90 };
 const PRESETS = [
-  { id: "65x90",  label: "65 × 90 mm (standard)", w: 65, h: 90 },
-  { id: "67x94",  label: "67 × 94 mm",             w: 67, h: 94 },
-  { id: "75x92",  label: "75 × 92 mm",             w: 75, h: 92 },
-  { id: "55x85",  label: "55 × 85 mm",             w: 55, h: 85 },
+  { id: "65x90", label: "65 × 90 mm (standard)", w: 65, h: 90 },
+  { id: "67x94", label: "67 × 94 mm", w: 67, h: 94 },
+  { id: "75x92", label: "75 × 92 mm", w: 75, h: 92 },
+  { id: "55x85", label: "55 × 85 mm", w: 55, h: 85 },
   { id: "custom", label: "Custom size" },
 ];
 const DEFAULT_SETTINGS = {
@@ -64,7 +47,6 @@ function imageSrc(url) {
 }
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-const num = (v, fallback) => (Number.isFinite(Number(v)) ? Number(v) : fallback);
 
 function pageSize(orientation) {
   return orientation === "landscape" ? { w: A4.h, h: A4.w } : { w: A4.w, h: A4.h };
@@ -132,7 +114,26 @@ function loadSaved(id) {
 /* ------------------------------------------------------------------ */
 /* One frame on the sheet: drag to pan, wheel / pinch to zoom.         */
 /* ------------------------------------------------------------------ */
-function Frame({ index, src, adj, nat, fw, fh, left, top, selected, cutLines, onSelect, onChange, onNatural }) {
+function Frame({
+  index,
+  src,
+  adj,
+  nat,
+  fw,
+  fh,
+  left,
+  top,
+  selected,
+  cutLines,
+  caption,
+  filter,
+  onSelect,
+  onChange,
+  onNatural,
+  onCaptionMove,
+  onCaptionRotate,
+  onOpenText,
+}) {
   const ref = useRef(null);
   const pointers = useRef(new Map());
   const gesture = useRef(null);
@@ -204,6 +205,7 @@ function Frame({ index, src, adj, nat, fw, fh, left, top, selected, cutLines, on
     if (pointers.current.size > 0) startGesture();
   }
 
+  const imgFilter = filterCss(filter);
   let photo;
   if (nat) {
     const { vw, vh, rot, swap } = photoBox(adj, nat, fw, fh);
@@ -231,6 +233,7 @@ function Frame({ index, src, adj, nat, fw, fh, left, top, selected, cutLines, on
             height: `${swap ? vw : vh}mm`,
             maxWidth: "none",
             transform: `translate(-50%, -50%) rotate(${rot}deg)`,
+            filter: imgFilter,
             pointerEvents: "none",
             userSelect: "none",
           }}
@@ -244,7 +247,7 @@ function Frame({ index, src, adj, nat, fw, fh, left, top, selected, cutLines, on
         alt={`Photo ${index + 1}`}
         draggable={false}
         onLoad={(e) => onNatural(index, { w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
-        style={{ width: "100%", height: "100%", objectFit: "cover", pointerEvents: "none" }}
+        style={{ width: "100%", height: "100%", objectFit: "cover", filter: imgFilter, pointerEvents: "none" }}
       />
     );
   }
@@ -257,6 +260,7 @@ function Frame({ index, src, adj, nat, fw, fh, left, top, selected, cutLines, on
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
+      onDoubleClick={() => onOpenText?.(index)}
       style={{
         position: "absolute",
         left: `${left}mm`,
@@ -270,6 +274,17 @@ function Frame({ index, src, adj, nat, fw, fh, left, top, selected, cutLines, on
       }}
     >
       {photo}
+      {/* text added in the Text tab; drag it to move it */}
+      <CaptionOverlay
+        cap={caption}
+        fw={fw}
+        fh={fh}
+        interactive
+        selected={selected}
+        onGrab={() => onSelect(index)}
+        onMove={(p) => onCaptionMove(index, p)}
+        onRotate={(rot) => onCaptionRotate(index, rot)}
+      />
       <span className="ps-index no-print">{index + 1}</span>
     </div>
   );
@@ -286,9 +301,14 @@ export default function PrintSheet() {
   const saved = useMemo(() => loadSaved(id), [id]);
   const [settings, setSettings] = useState(() => ({ ...DEFAULT_SETTINGS, ...(saved?.settings || {}) }));
   const [adjs, setAdjs] = useState(() => saved?.adjs || {});
+  // Text on photos; saved with the order so a refresh keeps it.
+  const caps = useCaptions(saved?.captions);
+  // Colour filter per photo, saved with the order too.
+  const flt = useFilters(saved?.filters);
   const [dims, setDims] = useState({});
   const [selected, setSelected] = useState(0);
   const [zoom, setZoom] = useState(1);
+  const [tab, setTab] = useState("layout");
   const previewRef = useRef(null);
 
   useEffect(() => {
@@ -302,11 +322,11 @@ export default function PrintSheet() {
   // Persist work so a refresh doesn't lose the adjustments.
   useEffect(() => {
     try {
-      localStorage.setItem(storageKey(id), JSON.stringify({ settings, adjs }));
+      localStorage.setItem(storageKey(id), JSON.stringify({ settings, adjs, captions: caps.captions, filters: flt.filters }));
     } catch {
       /* storage full / disabled: ignore */
     }
-  }, [id, settings, adjs]);
+  }, [id, settings, adjs, caps.captions, flt.filters]);
 
   const fw = settings.frameW;
   const fh = settings.frameH;
@@ -347,35 +367,33 @@ export default function PrintSheet() {
     });
   }, [fw, fh, dims]);
 
-  // Fit the A4 preview to the available width (never larger than 120%).
+  // Fit the A4 preview to the room beside the sidebar (never larger than 120%).
   useEffect(() => {
     const el = previewRef.current;
     if (!el) return undefined;
     const pxPerMm = 96 / 25.4;
     const ro = new ResizeObserver(() => {
-      const avail = el.clientWidth - 16;
+      const cs = getComputedStyle(el);
+      const avail = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
       setZoom(clamp(avail / (grid.pw * pxPerMm), 0.25, 1.2));
     });
     ro.observe(el);
     return () => ro.disconnect();
   }, [grid.pw, loading]);
 
-  function setSetting(key, value) {
-    setSettings((s) => ({ ...s, [key]: value }));
-  }
+  const setSetting = (key, value) => setSettings((s) => ({ ...s, [key]: value }));
 
   function choosePreset(presetId) {
     const p = PRESETS.find((x) => x.id === presetId);
     setSettings((s) => (p?.w ? { ...s, preset: presetId, frameW: p.w, frameH: p.h } : { ...s, preset: presetId }));
   }
 
-  function resetAll() {
-    setAdjs({});
-  }
-
   const sel = clamp(selected, 0, Math.max(0, images.length - 1));
   const selAdj = adjs[sel] || DEFAULT_ADJ;
   const selNat = dims[sel];
+  const selCap = caps.get(sel);
+  const selFilter = flt.get(sel);
+  const allIndexes = images.map((_, i) => i);
   const selBox = selNat ? photoBox(selAdj, selNat, fw, fh) : null;
   const minScale = selBox ? Math.min(1, selBox.containScale) : 1;
 
@@ -408,12 +426,13 @@ export default function PrintSheet() {
       padding: 0 1mm; border-radius: 2.5mm; background: rgba(15,23,42,.72); color: #fff;
       font: 600 2.6mm/5mm Inter, sans-serif; text-align: center; pointer-events: none;
     }
+    ${CAPTION_CSS}
     @media print {
       @page { size: A4 ${settings.orientation}; margin: 0; }
       html, body, #root { background: #fff !important; margin: 0 !important; padding: 0 !important; }
       .no-print { display: none !important; }
       .ps-root { display: block !important; padding: 0 !important; background: #fff !important; }
-      .ps-preview { padding: 0 !important; overflow: visible !important; background: #fff !important; }
+      .ps-preview { padding: 0 !important; margin: 0 !important; overflow: visible !important; background: #fff !important; }
       .ps-page-wrap { width: auto !important; height: auto !important; margin: 0 !important; box-shadow: none !important; }
       .ps-page {
         transform: none !important; box-shadow: none !important;
@@ -426,214 +445,149 @@ export default function PrintSheet() {
     }
   `;
 
+  const header = (
+    <>
+      <Link
+        component={RouterLink}
+        to={`/orders/${id}`}
+        underline="hover"
+        color="text.secondary"
+        sx={{ display: "inline-flex", alignItems: "center", gap: 0.5, mb: 1 }}
+      >
+        <ArrowBackIcon fontSize="small" /> Back to order
+      </Link>
+      <Typography variant="h6" sx={{ fontWeight: 700, lineHeight: 1.2 }}>
+        Print layout
+      </Typography>
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+        Order #{shortId} · {images.length} photo{images.length === 1 ? "" : "s"} · {pages} A4 sheet{pages === 1 ? "" : "s"}
+      </Typography>
+      <Button
+        fullWidth
+        variant="contained"
+        size="large"
+        startIcon={<PrintOutlinedIcon />}
+        disabled={!!layoutError || images.length === 0}
+        onClick={printWithFonts}
+      >
+        Print
+      </Button>
+      <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1 }}>
+        In the print dialog choose paper <b>A4</b>, scale <b>100% / Actual size</b>, margins <b>None</b>, and turn off headers and
+        footers. Otherwise the frames won&apos;t be exactly {fw} × {fh} mm.
+      </Typography>
+    </>
+  );
+
   return (
-    <Box className="ps-root" sx={{ display: "flex", flexDirection: { xs: "column", md: "row" }, minHeight: "100vh", bgcolor: "background.default" }}>
+    <Box
+      className="ps-root"
+      sx={{ display: "flex", flexDirection: { xs: "column", md: "row" }, minHeight: "100vh", bgcolor: "background.default" }}
+    >
       <style>{printCss}</style>
 
-      {/* ---------------- Controls ---------------- */}
-      <Box
-        className="no-print"
-        sx={{
-          width: { md: 340 },
-          flexShrink: 0,
-          p: 2,
-          borderRight: { md: "1px solid" },
-          borderBottom: { xs: "1px solid", md: "none" },
-          borderColor: "divider",
-          bgcolor: "background.paper",
-          overflowY: { md: "auto" },
-          maxHeight: { md: "100vh" },
-          position: { md: "sticky" },
-          top: 0,
-        }}
-      >
-        <Link
-          component={RouterLink}
-          to={`/orders/${id}`}
-          underline="hover"
-          color="text.secondary"
-          sx={{ display: "inline-flex", alignItems: "center", gap: 0.5, mb: 1.5 }}
-        >
-          <ArrowBackIcon fontSize="small" /> Back to order
-        </Link>
-        <Typography variant="h6" sx={{ fontWeight: 700 }}>
-          Print layout
-        </Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-          Order #{shortId} · {images.length} photo{images.length === 1 ? "" : "s"} · {pages} A4 sheet{pages === 1 ? "" : "s"}
-        </Typography>
-
-        <Button
-          fullWidth
-          variant="contained"
-          size="large"
-          startIcon={<PrintOutlinedIcon />}
-          disabled={!!layoutError || images.length === 0}
-          onClick={() => window.print()}
-        >
-          Print
-        </Button>
-        <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>
-          In the print dialog choose paper <b>A4</b>, scale <b>100% / Actual size</b>, margins <b>None</b>, and turn off headers and footers. Otherwise the frames won't be exactly {fw} × {fh} mm.
-        </Typography>
-
-        <Divider sx={{ my: 2 }} />
-
-        <Typography variant="overline" color="text.secondary" sx={{ fontWeight: 700 }}>
-          Frame
-        </Typography>
-        <Stack spacing={1.5} sx={{ mt: 1 }}>
-          <TextField select size="small" label="Frame size" value={settings.preset} onChange={(e) => choosePreset(e.target.value)}>
-            {PRESETS.map((p) => (
-              <MenuItem key={p.id} value={p.id}>
-                {p.label}
-              </MenuItem>
-            ))}
-          </TextField>
-          <Stack direction="row" spacing={1}>
-            <TextField
-              size="small"
-              type="number"
-              label="Width"
-              value={settings.frameW}
-              disabled={settings.preset !== "custom"}
-              onChange={(e) => setSetting("frameW", num(e.target.value, 0))}
-              inputProps={{ min: 10, max: 297, step: 1 }}
-              InputProps={{ endAdornment: <InputAdornment position="end">mm</InputAdornment> }}
-            />
-            <TextField
-              size="small"
-              type="number"
-              label="Height"
-              value={settings.frameH}
-              disabled={settings.preset !== "custom"}
-              onChange={(e) => setSetting("frameH", num(e.target.value, 0))}
-              inputProps={{ min: 10, max: 297, step: 1 }}
-              InputProps={{ endAdornment: <InputAdornment position="end">mm</InputAdornment> }}
-            />
-          </Stack>
-          <Stack direction="row" spacing={1}>
-            <TextField
-              size="small"
-              type="number"
-              label="Page margin"
-              value={settings.margin}
-              onChange={(e) => setSetting("margin", clamp(num(e.target.value, 0), 0, 50))}
-              inputProps={{ min: 0, max: 50, step: 0.5 }}
-              InputProps={{ endAdornment: <InputAdornment position="end">mm</InputAdornment> }}
-            />
-            <TextField
-              size="small"
-              type="number"
-              label="Gap"
-              value={settings.gap}
-              onChange={(e) => setSetting("gap", clamp(num(e.target.value, 0), 0, 30))}
-              inputProps={{ min: 0, max: 30, step: 0.5 }}
-              InputProps={{ endAdornment: <InputAdornment position="end">mm</InputAdornment> }}
-            />
-          </Stack>
-          <ToggleButtonGroup
-            size="small"
-            exclusive
-            fullWidth
-            value={settings.orientation}
-            onChange={(_, v) => v && setSetting("orientation", v)}
-          >
-            <ToggleButton value="portrait">A4 portrait</ToggleButton>
-            <ToggleButton value="landscape">A4 landscape</ToggleButton>
-          </ToggleButtonGroup>
-          <FormControlLabel
-            control={<Switch checked={settings.cutLines} onChange={(e) => setSetting("cutLines", e.target.checked)} />}
-            label={<Typography variant="body2">Print thin cut lines</Typography>}
+      <PrintSidebar header={header} tab={tab} onTab={setTab}>
+        {tab === "layout" && (
+          <LayoutPanel
+            settings={settings}
+            onSetting={setSetting}
+            onPreset={choosePreset}
+            presets={PRESETS}
+            grid={grid}
+            layoutError={layoutError}
           />
-          {layoutError ? (
-            <Alert severity="error">{layoutError}</Alert>
-          ) : (
-            <Typography variant="body2" color="text.secondary">
-              {grid.cols} × {grid.rows} = <b>{grid.perPage}</b> frames per sheet
-            </Typography>
-          )}
-        </Stack>
-
-        <Divider sx={{ my: 2 }} />
-
-        <Typography variant="overline" color="text.secondary" sx={{ fontWeight: 700 }}>
-          Photo {images.length ? sel + 1 : "—"}
-        </Typography>
-        {images.length === 0 ? (
-          <Typography variant="body2" color="text.secondary">
-            No photos on this order.
-          </Typography>
-        ) : (
-          <Card variant="outlined" sx={{ mt: 1 }}>
-            <CardContent sx={{ "&:last-child": { pb: 2 } }}>
-              <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1 }}>
-                Click a frame to select it. Drag the photo to move it; scroll (or pinch) on the selected frame to zoom. The frame stays {fw} × {fh} mm.
-              </Typography>
-              <Stack direction="row" spacing={1} alignItems="center">
-                <IconButton size="small" onClick={() => updateAdj(sel, (a) => ({ ...a, s: a.s / 1.1 }))}>
-                  <ZoomOutIcon fontSize="small" />
-                </IconButton>
-                <Slider
-                  size="small"
-                  min={minScale}
-                  max={MAX_SCALE}
-                  step={0.01}
-                  value={clamp(selAdj.s, minScale, MAX_SCALE)}
-                  disabled={!selNat}
-                  onChange={(_, v) => updateAdj(sel, (a) => ({ ...a, s: v }))}
-                />
-                <IconButton size="small" onClick={() => updateAdj(sel, (a) => ({ ...a, s: a.s * 1.1 }))}>
-                  <ZoomInIcon fontSize="small" />
-                </IconButton>
-              </Stack>
-              <Typography variant="caption" color="text.secondary">
-                Size {Math.round(selAdj.s * 100)}%
-              </Typography>
-              <ButtonGroup size="small" fullWidth variant="outlined" sx={{ mt: 1.5 }}>
-                <Tooltip title="Photo fills the whole frame">
-                  <Button startIcon={<CropFreeIcon />} onClick={() => updateAdj(sel, (a) => ({ ...a, s: 1, x: 0, y: 0 }))}>
-                    Fill
-                  </Button>
-                </Tooltip>
-                <Tooltip title="Whole photo visible, white edges">
-                  <Button
-                    startIcon={<FitScreenOutlinedIcon />}
-                    disabled={!selBox}
-                    onClick={() => updateAdj(sel, (a) => ({ ...a, s: selBox.containScale, x: 0, y: 0 }))}
-                  >
-                    Fit
-                  </Button>
-                </Tooltip>
-                <Tooltip title="Rotate 90°">
-                  <Button startIcon={<RotateRightIcon />} onClick={() => updateAdj(sel, (a) => ({ ...a, r: ((a.r || 0) + 90) % 360, s: 1, x: 0, y: 0 }))}>
-                    Rotate
-                  </Button>
-                </Tooltip>
-              </ButtonGroup>
-              <Stack direction="row" spacing={1} sx={{ mt: 1.5 }}>
-                <Button size="small" color="inherit" disabled={sel === 0} onClick={() => setSelected(sel - 1)}>
-                  ‹ Prev
-                </Button>
-                <Box sx={{ flexGrow: 1 }} />
-                <Button size="small" color="inherit" disabled={sel >= images.length - 1} onClick={() => setSelected(sel + 1)}>
-                  Next ›
-                </Button>
-              </Stack>
-            </CardContent>
-          </Card>
         )}
 
-        <Button fullWidth size="small" color="inherit" startIcon={<RestartAltIcon />} sx={{ mt: 2 }} onClick={resetAll}>
-          Reset all photos
-        </Button>
-      </Box>
+        {tab === "photo" && (
+          <>
+            <PhotoNav
+              index={sel}
+              total={images.length}
+              onPrev={() => setSelected(sel - 1)}
+              onNext={() => setSelected(sel + 1)}
+            />
+            {images.length === 0 ? (
+              <Typography variant="body2" color="text.secondary">
+                No photos on this order.
+              </Typography>
+            ) : (
+              <PhotoPanel
+                hint={`Drag a photo to move it inside its frame. Scroll or pinch on the selected frame to zoom. The frame stays ${fw} × ${fh} mm.`}
+                adj={selAdj}
+                hasNat={Boolean(selNat)}
+                minScale={minScale}
+                maxScale={MAX_SCALE}
+                canFit={Boolean(selBox)}
+                onAdj={(fn) => updateAdj(sel, fn)}
+                onFit={() => updateAdj(sel, (a) => ({ ...a, s: selBox.containScale, x: 0, y: 0 }))}
+                onResetAll={() => setAdjs({})}
+              />
+            )}
+          </>
+        )}
 
-      {/* ---------------- A4 preview ---------------- */}
+        {tab === "filter" && (
+          <>
+            <PhotoNav
+              index={sel}
+              total={images.length}
+              onPrev={() => setSelected(sel - 1)}
+              onNext={() => setSelected(sel + 1)}
+            />
+            {images.length === 0 ? (
+              <Typography variant="body2" color="text.secondary">
+                No photos on this order.
+              </Typography>
+            ) : (
+              <FilterPanel
+                filter={selFilter}
+                previewSrc={imageSrc(images[sel])}
+                onChange={(patch) => flt.set(sel, patch)}
+                onApplyAll={() => flt.applyTo(allIndexes, selFilter)}
+                onClear={() => flt.set(sel, DEFAULT_FILTER)}
+              />
+            )}
+          </>
+        )}
+
+        {tab === "text" && (
+          <>
+            <PhotoNav
+              index={sel}
+              total={images.length}
+              onPrev={() => setSelected(sel - 1)}
+              onNext={() => setSelected(sel + 1)}
+            />
+            {images.length === 0 ? (
+              <Typography variant="body2" color="text.secondary">
+                No photos on this order.
+              </Typography>
+            ) : (
+              <CaptionEditor
+                cap={selCap}
+                previewSrc={imageSrc(images[sel])}
+                onChange={(patch) => caps.set(sel, patch)}
+                onApplyAll={() => caps.applyTo(allIndexes, selCap)}
+                onApplyDesignAll={() => caps.applyTo(allIndexes, selCap, { designOnly: true })}
+                onClear={() => caps.set(sel, { text: "" })}
+              />
+            )}
+          </>
+        )}
+      </PrintSidebar>
+
+      {/* A4 preview */}
       <Box
         ref={previewRef}
         className="ps-preview"
-        sx={{ flexGrow: 1, minWidth: 0, p: { xs: 1, sm: 3 }, bgcolor: "#e2e8f0", overflowX: "hidden" }}
+        sx={{
+          flexGrow: 1,
+          minWidth: 0,
+          ml: previewOffset,
+          p: { xs: 1, sm: 3 },
+          bgcolor: "#e2e8f0",
+          overflowX: "hidden",
+        }}
       >
         {!layoutError &&
           Array.from({ length: pages }).map((_, p) => (
@@ -677,9 +631,17 @@ export default function PrintSheet() {
                       top={grid.offY + row * (fh + settings.gap)}
                       selected={i === sel}
                       cutLines={settings.cutLines}
+                      caption={caps.get(i)}
+                      filter={flt.get(i)}
                       onSelect={setSelected}
                       onChange={updateAdj}
                       onNatural={onNatural}
+                      onCaptionMove={(k, pos) => caps.set(k, { pos: "custom", ...pos })}
+                      onCaptionRotate={(k, rot) => caps.set(k, { rot })}
+                      onOpenText={(k) => {
+                        setSelected(k);
+                        setTab("text");
+                      }}
                     />
                   );
                 })}
@@ -687,8 +649,8 @@ export default function PrintSheet() {
             </Box>
           ))}
         {!layoutError && pages > 0 && (
-          <Typography className="no-print" variant="caption" color="text.secondary" display="block" textAlign="center">
-            Preview at {Math.round(zoom * 100)}% · prints at actual size
+          <Typography className="no-print" variant="caption" color="text.secondary" sx={{ display: "block", textAlign: "center" }}>
+            Preview at {Math.round(zoom * 100)}% · prints at actual size · double-click a photo to add text
           </Typography>
         )}
       </Box>
