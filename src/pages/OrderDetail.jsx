@@ -408,7 +408,9 @@ export default function OrderDetail() {
                     <Typography variant="caption" color="text.secondary" display="block">
                       {isManual
                         ? "No login yet. Added manually in the CRM."
-                        : order.entry === "meesho-sync" && !order.customerName
+                        : order.entry === "guest"
+                          ? "Ordered as a guest from the /ads page, without an account."
+                          : order.entry === "meesho-sync" && !order.customerName
                           ? "Created by the Meesho sync. The name appears once the customer sends photos."
                           : "No login yet. Only the name was collected on the photo page."}
                     </Typography>
@@ -424,7 +426,7 @@ export default function OrderDetail() {
                   </>
                 )}
                 <Typography variant="body2" color="text.secondary" sx={{ wordBreak: "break-all" }}>
-                  {customer?.email}
+                  {customer?.email || order.customerEmail}
                 </Typography>
                 <Typography variant="body2" color="text.secondary">
                   {customer?.phone || (!order.customerPhone && order.shippingAddress?.phone)}
